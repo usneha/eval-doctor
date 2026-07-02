@@ -1,0 +1,105 @@
+"""Eval Doctor CLI."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Optional
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from . import __version__
+from .capability_extractor import extract_static
+from .coverage_engine import analyze_coverage
+from .llm import get_default_provider
+from .report_generator import print_console_report, write_reports
+from .scanner import scan_repo
+from .taxonomy import TAXONOMY
+
+app = typer.Typer(
+    name="eval-doctor",
+    help="Know what you are not testing before you ship - an eval coverage auditor for RAG and agent systems.",
+    no_args_is_help=True,
+)
+console = Console()
+
+
+@app.command()
+def audit(
+    repo: Path = typer.Option(Path("."), "--repo", help="Path to the repo to audit."),
+    evals: Optional[Path] = typer.Option(None, "--evals", help="Extra path to eval files outside the repo."),
+    output_dir: Path = typer.Option(Path("."), "--output-dir", help="Where to write report files."),
+    llm: Optional[bool] = typer.Option(
+        None,
+        "--llm/--no-llm",
+        help="Force LLM enrichment on/off. Default: use it when an API key is available.",
+    ),
+    force: bool = typer.Option(False, "--force", help="Overwrite existing report files."),
+):
+    """Scan a repo and produce an eval coverage report."""
+    try:
+        scan = scan_repo(repo, evals_path=evals)
+    except FileNotFoundError as exc:
+        console.print(f"[red]error:[/red] {exc}")
+        raise typer.Exit(code=1)
+
+    profile = extract_static(scan)
+
+    provider = None
+    if llm is not False:
+        provider = get_default_provider()
+        if llm is True and provider is None:
+            console.print(
+                "[red]error:[/red] --llm requested but no provider is available. "
+                "Set ANTHROPIC_API_KEY or OPENAI_API_KEY and install "
+                "eval-doctor\\[anthropic] or eval-doctor\\[openai]."
+            )
+            raise typer.Exit(code=1)
+    if provider is not None:
+        try:
+            with console.status(f"Enriching capability profile via {provider.name}..."):
+                profile = provider.extract(scan.evidence, profile)
+        except Exception as exc:  # degrade, don't crash the audit
+            console.print(f"[yellow]warning:[/yellow] LLM enrichment failed ({exc}); using static analysis only.")
+    elif llm is None:
+        console.print(
+            "[dim]Static analysis only - set ANTHROPIC_API_KEY or OPENAI_API_KEY "
+            "(and pip install 'eval-doctor\\[anthropic]' or 'eval-doctor\\[openai]') "
+            "for deeper capability detection.[/dim]"
+        )
+
+    report = analyze_coverage(scan, profile)
+    print_console_report(report, console)
+
+    try:
+        paths = write_reports(report, output_dir, force=force)
+    except FileExistsError as exc:
+        console.print(f"[red]error:[/red] {exc}")
+        raise typer.Exit(code=1)
+    console.print(f"Wrote {', '.join(str(p) for p in paths)}")
+
+
+@app.command("show-taxonomy")
+def show_taxonomy():
+    """Print the built-in eval coverage taxonomy."""
+    table = Table(title=f"Eval Doctor taxonomy ({len(TAXONOMY)} dimensions)", show_lines=False)
+    table.add_column("Category", style="bold")
+    table.add_column("Dimension")
+    table.add_column("Applies when")
+    table.add_column("Severity")
+    table.add_column("Description", max_width=60)
+    for dim in TAXONOMY:
+        table.add_row(
+            dim.category, dim.name, ", ".join(dim.applies_when), dim.severity_default, dim.description
+        )
+    console.print(table)
+
+
+@app.callback()
+def _main(
+    version: bool = typer.Option(False, "--version", help="Show version and exit."),
+):
+    if version:
+        console.print(f"eval-doctor {__version__}")
+        raise typer.Exit()

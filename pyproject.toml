@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eval-doctor"
+version = "0.1.0"
+description = "Know what you are not testing before you ship - an eval coverage auditor for RAG and agent systems."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Sneha Upadhyay" }]
+keywords = ["evals", "llm", "rag", "agents", "testing", "evaluation"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = [
+    "typer>=0.9",
+    "pydantic>=2.0",
+    "rich>=13.0",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+anthropic = ["anthropic>=0.40"]
+openai = ["openai>=1.60"]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+eval-doctor = "eval_doctor.cli:app"
+
+[tool.setuptools.packages.find]
+include = ["eval_doctor*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

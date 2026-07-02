@@ -1,0 +1,256 @@
+"""Deterministic repo scanner.
+
+Walks a repo, detects AI-system signals from imports / code patterns /
+filenames, and collects bounded evidence snippets. The evidence doubles as
+the payload for optional LLM enrichment - the whole repo is never sent
+anywhere.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Literal
+
+from .schemas import Evidence, ScanResult
+
+SKIP_DIRS = {
+    ".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv",
+    "env", ".env", ".tox", ".mypy_cache", ".ruff_cache", ".pytest_cache",
+    "dist", "build", ".next", ".cache", "site-packages", ".idea", ".vscode",
+}
+
+CODE_EXTENSIONS = {".py", ".ts", ".tsx", ".js", ".jsx", ".ipynb"}
+CONFIG_EXTENSIONS = {".yaml", ".yml", ".json", ".toml", ".cfg", ".ini"}
+TEXT_EXTENSIONS = CODE_EXTENSIONS | CONFIG_EXTENSIONS | {".md", ".txt", ".jinja", ".jinja2", ".prompt"}
+
+MAX_FILE_BYTES = 512_000
+MAX_SNIPPET_CHARS = 240
+MAX_EVIDENCE_PER_SIGNAL = 5
+MAX_EVAL_FILE_CHARS = 20_000
+
+# Import-name -> signal. Matched against `import x` / `from x import` in code,
+# and against dependency names in config files (pyproject, package.json, ...).
+IMPORT_SIGNALS: dict[str, str] = {
+    "langchain": "framework:langchain",
+    "langgraph": "framework:langgraph",
+    "crewai": "framework:crewai",
+    "llama_index": "framework:llamaindex",
+    "llamaindex": "framework:llamaindex",
+    "autogen": "framework:autogen",
+    "dspy": "framework:dspy",
+    "haystack": "framework:haystack",
+    "semantic_kernel": "framework:semantic_kernel",
+    "openai": "sdk:openai",
+    "anthropic": "sdk:anthropic",
+    "chromadb": "vector_db:chroma",
+    "pinecone": "vector_db:pinecone",
+    "qdrant_client": "vector_db:qdrant",
+    "weaviate": "vector_db:weaviate",
+    "faiss": "vector_db:faiss",
+    "pgvector": "vector_db:pgvector",
+    "lancedb": "vector_db:lancedb",
+    "sentence_transformers": "embedding",
+    "cohere": "reranking_or_embedding:cohere",
+    "sqlalchemy": "sql",
+    "psycopg2": "sql",
+    "psycopg": "sql",
+    "sqlite3": "sql",
+    "duckdb": "sql",
+    "pymysql": "sql",
+    "playwright": "browser",
+    "selenium": "browser",
+    "mem0": "memory",
+    "zep_python": "memory",
+    "ragas": "eval_framework:ragas",
+    "deepeval": "eval_framework:deepeval",
+    "promptfoo": "eval_framework:promptfoo",
+    "braintrust": "eval_framework:braintrust",
+    "trulens": "eval_framework:trulens",
+    "langsmith": "observability:langsmith",
+    "phoenix": "observability:phoenix",
+    "langfuse": "observability:langfuse",
+}
+
+# Lowercase substring -> signal. Matched against code/config/prompt content.
+PATTERN_SIGNALS: dict[str, str] = {
+    "@tool": "tool_calling",
+    "input_schema": "tool_calling",
+    "tool_choice": "tool_calling",
+    "function_call": "tool_calling",
+    "tools=[": "tool_calling",
+    "tools = [": "tool_calling",
+    "bind_tools": "tool_calling",
+    "structuredtool": "tool_calling",
+    "retriever": "retrieval",
+    "similarity_search": "retrieval",
+    "vector_store": "retrieval",
+    "vectorstore": "retrieval",
+    "as_retriever": "retrieval",
+    "embedding": "embedding",
+    "embed_query": "embedding",
+    "embed_documents": "embedding",
+    "rerank": "reranking",
+    "chunk_size": "chunking",
+    "text_splitter": "chunking",
+    "textsplitter": "chunking",
+    "query_rewrit": "query_rewriting",
+    "multi_query": "query_rewriting",
+    "hyde": "query_rewriting",
+    "system_prompt": "prompt_template",
+    "systemprompt": "prompt_template",
+    "prompt_template": "prompt_template",
+    "prompttemplate": "prompt_template",
+    "chat_prompt": "prompt_template",
+    "select ": "sql_query_text",
+    "conversationbuffermemory": "memory",
+    "conversation_memory": "memory",
+    "chat_history": "memory",
+    "memory_store": "memory",
+    "requests.get": "http_tool",
+    "requests.post": "http_tool",
+    "httpx.": "http_tool",
+    "langchain_tracing_v2": "observability:langsmith",
+    "langsmith": "observability:langsmith",
+    "langfuse": "observability:langfuse",
+}
+
+REQUIREMENTS_FILE_RE = re.compile(r"^requirements[-\w.]*\.txt$")
+REQUIREMENT_LINE_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
+
+EVAL_DIR_NAMES = {"evals", "eval", "evaluations", "evaluation"}
+# Generated artifacts, not eval definitions - keyword-matching model output
+# text inside result dumps produces false coverage.
+OUTPUT_DIR_NAMES = {"output", "outputs", "results", "artifacts", "runs", "logs"}
+TEST_FILE_RE = re.compile(r"(^test_.*|.*_test)\.(py|ts|js)$")
+IMPORT_RE = re.compile(r"^\s*(?:from|import)\s+([A-Za-z_][A-Za-z0-9_]*)", re.MULTILINE)
+
+# Keywords that mark a test file as LLM-eval-related (vs ordinary unit tests).
+EVAL_CONTENT_HINTS = [
+    "faithfulness", "hallucination", "llm", "prompt", "completion", "rag",
+    "retrieval", "agent", "eval", "judge", "golden", "assertion on model",
+]
+
+
+def _import_signal(module: str) -> str | None:
+    """Match a module name against IMPORT_SIGNALS, tolerating suffixed
+    packages like langchain_core / llama_index_core."""
+    if module in IMPORT_SIGNALS:
+        return IMPORT_SIGNALS[module]
+    for key, signal in IMPORT_SIGNALS.items():
+        if module.startswith(key + "_"):
+            return signal
+    return None
+
+
+def _iter_files(repo: Path) -> list[Path]:
+    files = []
+    for path in sorted(repo.rglob("*")):
+        if any(part in SKIP_DIRS for part in path.parts):
+            continue
+        if not path.is_file() or path.suffix.lower() not in TEXT_EXTENSIONS:
+            continue
+        try:
+            if path.stat().st_size > MAX_FILE_BYTES:
+                continue
+        except OSError:
+            continue
+        files.append(path)
+    return files
+
+
+def _snippet(text: str, index: int) -> str:
+    line_start = text.rfind("\n", 0, index) + 1
+    line_end = text.find("\n", index)
+    if line_end == -1:
+        line_end = len(text)
+    return text[line_start:line_end].strip()[:MAX_SNIPPET_CHARS]
+
+
+def _is_eval_file(rel_path: str, content: str) -> bool:
+    parts = Path(rel_path).parts
+    if any(p.lower() in OUTPUT_DIR_NAMES for p in parts[:-1]):
+        return False
+    if any(p.lower() in EVAL_DIR_NAMES for p in parts[:-1]):
+        return True
+    name = Path(rel_path).name.lower()
+    if "eval" in name and Path(rel_path).suffix in CODE_EXTENSIONS | {".yaml", ".yml", ".json"}:
+        return True
+    if TEST_FILE_RE.match(name):
+        lower = content.lower()
+        return sum(hint in lower for hint in EVAL_CONTENT_HINTS) >= 2
+    return False
+
+
+def scan_repo(repo_path: str | Path, evals_path: str | Path | None = None) -> ScanResult:
+    """Scan a repo and return detected signals, evidence, and eval files."""
+    repo = Path(repo_path).resolve()
+    if not repo.is_dir():
+        raise FileNotFoundError(f"Not a directory: {repo}")
+
+    result = ScanResult(repo_path=str(repo))
+    signal_counts: dict[str, int] = {}
+
+    def add_evidence(
+        signal: str, path: str, kind: Literal["import", "pattern", "filename"], snippet: str
+    ) -> None:
+        if signal not in result.signals:
+            result.signals.append(signal)
+        count = signal_counts.get(signal, 0)
+        if count < MAX_EVIDENCE_PER_SIGNAL:
+            result.evidence.append(
+                Evidence(path=path, kind=kind, signal=signal, snippet=snippet)
+            )
+            signal_counts[signal] = count + 1
+
+    files = _iter_files(repo)
+    if evals_path is not None:
+        evals_dir = Path(evals_path).resolve()
+        if not evals_dir.is_dir():
+            raise FileNotFoundError(f"Not a directory: {evals_dir}")
+        extra = [f for f in _iter_files(evals_dir) if f not in files]
+        files.extend(extra)
+
+    for path in files:
+        try:
+            content = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        result.files_scanned += 1
+        try:
+            rel = str(path.relative_to(repo))
+        except ValueError:
+            rel = str(path)
+        lower = content.lower()
+
+        if path.suffix in CODE_EXTENSIONS:
+            for module in IMPORT_RE.findall(content):
+                signal = _import_signal(module.lower())
+                if signal:
+                    add_evidence(signal, rel, "import", f"import {module}")
+        elif path.suffix in CONFIG_EXTENSIONS:
+            for dep, signal in IMPORT_SIGNALS.items():
+                needle = dep.replace("_", "-")
+                if f'"{needle}"' in lower or f"'{needle}'" in lower or f'"{dep}"' in lower:
+                    add_evidence(signal, rel, "pattern", f"dependency: {dep}")
+        elif REQUIREMENTS_FILE_RE.match(path.name.lower()):
+            for line in lower.splitlines():
+                match = REQUIREMENT_LINE_RE.match(line)
+                if not match:
+                    continue
+                dep = match.group(1).replace("-", "_").replace(".", "_")
+                signal = _import_signal(dep)
+                if signal:
+                    add_evidence(signal, rel, "pattern", f"dependency: {match.group(1)}")
+
+        for needle, signal in PATTERN_SIGNALS.items():
+            idx = lower.find(needle)
+            if idx != -1:
+                add_evidence(signal, rel, "pattern", _snippet(content, idx))
+
+        if _is_eval_file(rel, content):
+            result.eval_files.append(rel)
+            result.eval_file_contents[rel] = content[:MAX_EVAL_FILE_CHARS]
+            add_evidence("existing_evals", rel, "filename", f"eval file: {rel}")
+
+    return result

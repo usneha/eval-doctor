@@ -1,0 +1,56 @@
+import json
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from eval_doctor.cli import app
+
+FIXTURE = Path(__file__).parent / "fixtures" / "sample_rag_agent"
+runner = CliRunner()
+
+
+def test_audit_static_only(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    result = runner.invoke(
+        app, ["audit", "--repo", str(FIXTURE), "--output-dir", str(tmp_path)]
+    )
+    assert result.exit_code == 0, result.output
+    assert "Eval Doctor Report" in result.output
+    assert "rag" in result.output
+
+    findings = json.loads((tmp_path / "eval_doctor_findings.json").read_text())
+    assert findings["profile"]["source"] == "static"
+    assert findings["overall_coverage"] == "low"
+    report_md = (tmp_path / "eval_doctor_report.md").read_text()
+    assert "# Eval Doctor Report" in report_md
+    assert "Missing coverage" in report_md
+
+
+def test_audit_refuses_overwrite_without_force(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    args = ["audit", "--repo", str(FIXTURE), "--output-dir", str(tmp_path)]
+    assert runner.invoke(app, args).exit_code == 0
+    second = runner.invoke(app, args)
+    assert second.exit_code == 1
+    assert "Refusing to overwrite" in second.output
+    assert runner.invoke(app, args + ["--force"]).exit_code == 0
+
+
+def test_audit_llm_flag_without_key_errors(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    result = runner.invoke(
+        app, ["audit", "--repo", str(FIXTURE), "--output-dir", str(tmp_path), "--llm"]
+    )
+    assert result.exit_code == 1
+    assert "no provider is available" in result.output
+
+
+def test_audit_missing_repo_errors(tmp_path):
+    result = runner.invoke(app, ["audit", "--repo", str(tmp_path / "nope")])
+    assert result.exit_code == 1
+
+
+def test_show_taxonomy():
+    result = runner.invoke(app, ["show-taxonomy"])
+    assert result.exit_code == 0
+    assert "Prompt injection" in result.output

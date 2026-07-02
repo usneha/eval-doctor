@@ -1,0 +1,5 @@
+# Toy agent dependencies
+langchain-core>=0.3
+chromadb
+sentence-transformers==3.0.1
+langsmith

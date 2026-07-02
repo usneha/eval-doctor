@@ -1,0 +1,93 @@
+"""Pydantic models shared across all pipeline stages."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+Severity = Literal["low", "medium", "high", "critical"]
+CoverageStatus = Literal["covered", "weak", "missing"]
+
+
+class Evidence(BaseModel):
+    """A single piece of evidence found in the scanned repo."""
+
+    path: str
+    kind: Literal["import", "pattern", "filename"]
+    signal: str
+    snippet: str = ""
+
+
+class ScanResult(BaseModel):
+    """Raw output of the deterministic repo scanner."""
+
+    repo_path: str
+    files_scanned: int = 0
+    signals: list[str] = Field(default_factory=list)
+    evidence: list[Evidence] = Field(default_factory=list)
+    eval_files: list[str] = Field(default_factory=list)
+    eval_file_contents: dict[str, str] = Field(default_factory=dict)
+
+
+class CapabilityProfile(BaseModel):
+    """What the scanned system appears to do."""
+
+    system_type: list[str] = Field(default_factory=list)
+    capabilities: list[str] = Field(default_factory=list)
+    tools: list[str] = Field(default_factory=list)
+    memory: bool = False
+    retrieval: bool = False
+    sql: bool = False
+    browser: bool = False
+    eval_files_detected: list[str] = Field(default_factory=list)
+    confidence: float = 0.0
+    source: Literal["static", "static+llm"] = "static"
+
+
+class EvalDimension(BaseModel):
+    """One dimension of the built-in eval coverage taxonomy."""
+
+    id: str
+    name: str
+    category: str
+    applies_when: list[str]
+    severity_default: Severity
+    description: str
+    detection_keywords: list[str] = Field(default_factory=list)
+    recommendation: str = ""
+
+
+class CoverageFinding(BaseModel):
+    """Coverage verdict for one expected eval dimension."""
+
+    dimension_id: str
+    dimension_name: str
+    category: str
+    status: CoverageStatus
+    severity: Severity
+    evidence: list[str] = Field(default_factory=list)
+    recommendation: str = ""
+
+
+class AuditReport(BaseModel):
+    """Full audit result, serialized to eval_doctor_findings.json."""
+
+    repo_path: str
+    profile: CapabilityProfile
+    signals: list[str] = Field(default_factory=list)
+    findings: list[CoverageFinding] = Field(default_factory=list)
+    overall_coverage: Literal["high", "medium", "low", "none"] = "none"
+    recommended_next_step: str = ""
+
+    @property
+    def covered(self) -> list[CoverageFinding]:
+        return [f for f in self.findings if f.status == "covered"]
+
+    @property
+    def weak(self) -> list[CoverageFinding]:
+        return [f for f in self.findings if f.status == "weak"]
+
+    @property
+    def missing(self) -> list[CoverageFinding]:
+        return [f for f in self.findings if f.status == "missing"]
