@@ -33,8 +33,13 @@ rule/data files that merely mention SQL are not SQL usage).
 - Evidence marked `unknown_import` lists imports/dependencies static analysis \
 did not recognize - use them to spot AI frameworks and capabilities the static \
 tables miss (e.g. pydantic_ai implies tool calling).
+- Web-search grounding (DuckDuckGo/Tavily/etc. results feeding answers) is the \
+`web_grounding` capability, not `retrieval` - reserve `retrieval` (and the rag \
+system type) for a local corpus or vector index.
 - system_type values: rag, tool_calling_agent, sql_agent, memory_agent, \
-llm_pipeline, or similar short snake_case labels."""
+llm_pipeline, or similar short snake_case labels.
+- Set rationale to one or two sentences: what the system appears to do, and \
+any corrections you made to the static profile."""
 
 
 _COVERAGE_SYSTEM_PROMPT = """You are Eval Doctor's coverage judge. You are \
@@ -109,6 +114,18 @@ def _finalize(profile: CapabilityProfile, static_profile: CapabilityProfile) -> 
     # The scanner's eval-file detection is ground truth; don't let the
     # model drop or invent eval files.
     profile.eval_files_detected = static_profile.eval_files_detected
+    # Known confusion the prompt rule only sometimes prevents: web search gets
+    # claimed as retrieval/rag. If the scanner saw web search but zero corpus
+    # signals (retriever/vector store/embedding/chunking patterns are broad),
+    # strip the claim - web_grounding already carries the grounding dims.
+    if (
+        profile.retrieval
+        and not static_profile.retrieval
+        and "web_grounding" in static_profile.capabilities
+    ):
+        profile.retrieval = False
+        profile.system_type = [s for s in profile.system_type if s != "rag"]
+        profile.capabilities = [c for c in profile.capabilities if c != "retrieval"]
     return profile
 
 

@@ -42,6 +42,8 @@ class CapabilityProfile(BaseModel):
     browser: bool = False
     eval_files_detected: list[str] = Field(default_factory=list)
     source: Literal["static", "static+llm"] = "static"
+    # Filled by the LLM: what the system appears to do, in one or two sentences.
+    rationale: str = ""
 
 
 class EvalDimension(BaseModel):

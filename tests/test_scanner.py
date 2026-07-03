@@ -57,6 +57,40 @@ def test_output_artifacts_are_not_eval_files():
     assert _is_eval_file("evals/test_faithfulness.py", "")
 
 
+def test_notebook_code_cells_are_parsed(tmp_path):
+    import json
+
+    nb = {
+        "cells": [
+            {"cell_type": "markdown", "source": ["# uses a retriever, honest"]},
+            {"cell_type": "code", "source": ["import chromadb\n", "client = chromadb.Client()\n"]},
+        ]
+    }
+    (tmp_path / "rag_demo.ipynb").write_text(json.dumps(nb))
+    result = scan_repo(tmp_path)
+    # Import detection now works inside notebooks...
+    assert "vector_db:chroma" in result.signals
+    # ...and markdown-cell prose does not feed pattern matching.
+    assert "retrieval" not in result.signals
+
+
+def test_broken_notebook_falls_back_to_raw_text(tmp_path):
+    (tmp_path / "broken.ipynb").write_text("not json { import chromadb")
+    result = scan_repo(tmp_path)  # must not crash
+    assert result.files_scanned == 1
+
+
+def test_web_search_signals(tmp_path):
+    (tmp_path / "graph.py").write_text(
+        "from langchain_community.tools import DuckDuckGoSearchRun\n"
+    )
+    (tmp_path / "other.py").write_text("import tavily\n")
+    result = scan_repo(tmp_path)
+    assert "web_search" in result.signals
+    kinds = {e.kind for e in result.evidence if e.signal == "web_search"}
+    assert kinds == {"pattern", "import"}  # class-name pattern + direct import
+
+
 def test_unknown_imports_become_generic_evidence(tmp_path):
     (tmp_path / "app").mkdir()
     (tmp_path / "app" / "main.py").write_text(

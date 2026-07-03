@@ -144,7 +144,10 @@ def _overall(findings: list[CoverageFinding], has_evals: bool) -> str:
     if not findings:
         return "none"
     if not has_evals:
-        return "none"
+        # Observability credit can leave weak findings even with zero eval
+        # files; "none" next to weak rows reads as inconsistent - the tooling
+        # earns a "low".
+        return "low" if any(f.status != "missing" for f in findings) else "none"
     total = sum(_SEVERITY_WEIGHT[f.severity] for f in findings)
     score = sum(_SEVERITY_WEIGHT[f.severity] * _STATUS_SCORE[f.status] for f in findings) / total
     if score >= 0.75:

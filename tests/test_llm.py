@@ -23,6 +23,7 @@ def test_anthropic_provider_enriches_profile():
         capabilities=["retrieval", "reranking"],
         retrieval=True,
         eval_files_detected=[],  # model dropped these - must be restored
+        rationale="Hand-rolled RAG over a Chroma index with a cohere reranker.",
     )
     client = _mock_client(llm_profile)
     provider = AnthropicProvider(client=client)
@@ -32,6 +33,7 @@ def test_anthropic_provider_enriches_profile():
 
     assert result.source == "static+llm"
     assert "reranking" in result.capabilities
+    assert result.rationale.startswith("Hand-rolled RAG")
     # Scanner's eval-file detection is ground truth.
     assert result.eval_files_detected == ["evals/test_faithfulness.py"]
 
@@ -86,6 +88,35 @@ def _finding(dimension_id: str, status: str = "missing"):
         status=status,
         severity="high",
     )
+
+
+def test_finalize_strips_retrieval_claimed_from_web_search_alone():
+    # Live repro (market-research-agent): the model sometimes ignores the
+    # prompt rule and marks a web-search agent as rag/retrieval.
+    static = CapabilityProfile(
+        system_type=["tool_calling_agent"],
+        capabilities=["tool_calling", "web_grounding"],
+    )
+    llm_profile = CapabilityProfile(
+        system_type=["tool_calling_agent", "rag"],
+        capabilities=["tool_calling", "web_grounding", "retrieval"],
+        retrieval=True,
+    )
+    result = AnthropicProvider(client=_mock_client(llm_profile)).extract([], static)
+    assert not result.retrieval
+    assert "rag" not in result.system_type
+    assert "retrieval" not in result.capabilities
+    assert "web_grounding" in result.capabilities
+
+
+def test_finalize_keeps_retrieval_when_static_saw_corpus_signals():
+    static = CapabilityProfile(retrieval=True, capabilities=["retrieval", "web_grounding"])
+    llm_profile = CapabilityProfile(
+        system_type=["rag"], capabilities=["retrieval", "web_grounding"], retrieval=True
+    )
+    result = AnthropicProvider(client=_mock_client(llm_profile)).extract([], static)
+    assert result.retrieval
+    assert "rag" in result.system_type
 
 
 def test_anthropic_provider_judges_coverage():

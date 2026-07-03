@@ -72,4 +72,6 @@ def test_version_flag():
 def test_show_taxonomy():
     result = runner.invoke(app, ["show-taxonomy"])
     assert result.exit_code == 0
-    assert "Prompt injection" in result.output
+    # Single words only - rich wraps multi-word cells at narrow terminal widths.
+    assert "injection" in result.output
+    assert "Faithfulness" in result.output

@@ -8,6 +8,7 @@ anywhere.
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -62,6 +63,12 @@ IMPORT_SIGNALS: dict[str, str] = {
     "pymysql": "sql",
     "playwright": "browser",
     "selenium": "browser",
+    "duckduckgo_search": "web_search",
+    "ddgs": "web_search",
+    "tavily": "web_search",
+    "serpapi": "web_search",
+    "googlesearch": "web_search",
+    "exa_py": "web_search",
     "mem0": "memory",
     "zep_python": "memory",
     "ragas": "eval_framework:ragas",
@@ -111,6 +118,9 @@ PATTERN_SIGNALS: dict[str, str] = {
     "requests.get": "http_tool",
     "requests.post": "http_tool",
     "httpx.": "http_tool",
+    "duckduckgosearch": "web_search",
+    "tavilysearch": "web_search",
+    "web_search": "web_search",
     "langchain_tracing_v2": "observability:langsmith",
     "langsmith": "observability:langsmith",
     "langfuse": "observability:langfuse",
@@ -173,6 +183,24 @@ def _snippet(text: str, index: int) -> str:
     if line_end == -1:
         line_end = len(text)
     return text[line_start:line_end].strip()[:MAX_SNIPPET_CHARS]
+
+
+def _notebook_source(raw: str) -> str:
+    """Code-cell source of a Jupyter notebook, so import detection works on
+    real code instead of the raw JSON wrapper. Markdown cells are dropped
+    (prose there would only feed pattern false positives). Falls back to the
+    raw text if the notebook doesn't parse."""
+    try:
+        cells = json.loads(raw)["cells"]
+        sources = []
+        for cell in cells:
+            if cell.get("cell_type") != "code":
+                continue
+            src = cell.get("source", "")
+            sources.append("".join(src) if isinstance(src, list) else src)
+        return "\n".join(sources)
+    except (json.JSONDecodeError, TypeError, KeyError):
+        return raw
 
 
 def _is_eval_file(rel_path: str, content: str) -> bool:
@@ -243,6 +271,8 @@ def scan_repo(repo_path: str | Path, evals_path: str | Path | None = None) -> Sc
             content = path.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
+        if path.suffix == ".ipynb":
+            content = _notebook_source(content)
         result.files_scanned += 1
         try:
             rel = str(path.relative_to(repo))

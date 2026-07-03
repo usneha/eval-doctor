@@ -8,9 +8,9 @@ CLI that scans an AI-system repo, infers capabilities, compares them against a b
 40-dimension eval taxonomy, and reports what the builder is **not** evaluating.
 "A linter for AI evals." Full product vision: `# Eval Doctor — Project Brief.md`.
 
-## Status: MVP complete, P0 + P1 fixes done (2026-07-02)
+## Status: MVP complete; P0, P1, and actionable P2 fixes done (2026-07-02)
 
-`eval-doctor audit` and `eval-doctor show-taxonomy` work end-to-end. 45 tests, all green.
+`eval-doctor audit` and `eval-doctor show-taxonomy` work end-to-end. 54 tests, all green.
 Verified against three real repos (see Verification below). Local commits on the
 mono-repo `main`, intentionally **not pushed yet**.
 
@@ -145,18 +145,29 @@ boilerplate. Ranked by leverage:
    "N signals across M files" via `AuditReport.files_scanned` instead.
    `examples/sample_report.md` regenerated (also picks up P0 related-code).
 
-### P2 — accuracy refinements (each needs a real counterexample first)
+### P2 — accuracy refinements (each needs a real counterexample first; 4 of 6 done)
 
 - **Presence -> capability leaps**: one occurrence of "retriever" anywhere sets
   `retrieval: true` => 11 RAG dims at "75% confidence." Consider requiring >=2
   independent signals for a system-type claim.
-- **`retrieval` vs `web_grounding` tags**: LLM marks web-search systems as retrieval
-  (correctly triggers faithfulness, loosely applies chunking dims). Split the tags
-  with distinct dimension sets.
+- **`retrieval` vs `web_grounding` — FIXED (2026-07-02).** New `web_search`
+  signals (duckduckgo/tavily/serpapi/etc. imports + class-name patterns) map to a
+  `web_grounding` capability; 7 grounding dims (faithfulness, citations, empty
+  results, stale, conflicting, completeness, overflow) apply to it, corpus
+  mechanics (recall/precision/chunking/reranking) do not. Static now catches
+  faithfulness on market-research-agent without `--llm` (was the flagship `--llm`
+  win; now the free tier gets it). The LLM prompt rule against calling web search
+  "retrieval" is only ~50% effective live (1 of 2 runs ignored it), so
+  `_finalize` deterministically strips an LLM retrieval/rag claim when the
+  scanner saw web search but zero corpus signals.
 - **"retri-EVAL" substring**: `run_retrieval.py` classified as eval file (correct in
-  course-rag, could false-positive elsewhere). Word-boundary matching.
-- `.ipynb` half-support: read as raw JSON, so pattern detection works but import
-  detection silently fails. Either parse notebook cells or document the gap.
+  course-rag, could false-positive elsewhere). Word-boundary matching — still needs
+  a real false-positive counterexample; note word-boundary would *regress*
+  course-rag, so don't do it blindly.
+- **`.ipynb` — FIXED (2026-07-02).** Scanner extracts code-cell source
+  (`_notebook_source`), so import detection works in notebooks; markdown cells
+  are dropped (kills a prose-pattern false-positive source too); unparseable
+  notebooks fall back to raw text.
 - **Prose-triggered `sql_query_text` — FIXED (2026-07-02).** Real counterexample
   from ai-learning-coach `--llm`: "select resources" in ARCHITECTURE.md, SQL-pattern
   descriptions in a detection-rule YAML, and "must select from the planner's set"
@@ -167,10 +178,13 @@ boilerplate. Ranked by leverage:
   primary detector), plus a capability-prompt rule that prose/rule files
   mentioning SQL are not SQL usage. Verified: gone on both real repos, fixture's
   real query still detected.
-- Tracing-credit weak findings display even when overall rating is forced "none"
-  (visually inconsistent);
-  LLM rationale is discarded (add a `rationale` field to `CapabilityProfile` and
-  surface it in the report — cheap, makes reports noticeably smarter).
+- **Tracing-credit vs "none" — FIXED (2026-07-02).** With zero eval files but
+  weak tracing-credit findings, overall is now "low" instead of "none".
+- **Profile rationale — FIXED (2026-07-02).** `CapabilityProfile.rationale`
+  (1-2 sentences from the LLM) is surfaced in console + markdown. Live it
+  proved doubly useful: it candidly narrates the model's own mistakes ("I added
+  the 'rag' system type ... based on evidence of web search integration" — the
+  exact run that motivated the `_finalize` clamp above).
 - Severity is static per dimension; risk-adjusting it is Phase 2's job (risk
   interview) — don't hack it in before then.
 

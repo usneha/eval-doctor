@@ -18,6 +18,7 @@ _TAG_SIGNALS: dict[str, set[str]] = {
     "tool_calling": _TOOL_SIGNALS,
     "sql": {"sql", "sql_query_text"},
     "browser": {"browser"},
+    "web_grounding": {"web_search"},
     "memory": {"memory"},
     "embedding": {"embedding"},
     "chunking": {"chunking"},
@@ -59,6 +60,9 @@ def extract_static(scan: ScanResult) -> CapabilityProfile:
     if profile.browser:
         profile.capabilities.append("browser")
         profile.tools.append("browser_tool")
+    if "web_search" in signals:
+        profile.capabilities.append("web_grounding")
+        profile.tools.append("web_search_tool")
     if "http_tool" in signals:
         profile.tools.append("http_tool")
     if profile.memory:

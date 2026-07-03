@@ -41,8 +41,11 @@ def print_console_report(report: AuditReport, console: Console | None = None) ->
         console.print(f"Detected stack: {', '.join(s.split(':', 1)[1] for s in stack)}")
     console.print(
         f"Analysis source: {p.source} "
-        f"({len(report.signals)} signals across {report.files_scanned} files)\n"
+        f"({len(report.signals)} signals across {report.files_scanned} files)"
     )
+    if p.rationale:
+        console.print(f"[dim]{p.rationale}[/dim]")
+    console.print()
 
     if p.capabilities:
         console.print("[bold underline]Detected capabilities[/bold underline]")
@@ -99,6 +102,7 @@ def render_markdown(report: AuditReport) -> str:
         f"- Detected system type: **{' + '.join(p.system_type) or 'no AI system detected'}**",
         f"- Detected stack: {', '.join(s.split(':', 1)[1] for s in _detected_stack(report.signals)) or 'none'}",
         f"- Analysis source: {p.source} ({len(report.signals)} signals across {report.files_scanned} files)",
+        *([f"- Analysis notes: {p.rationale}"] if p.rationale else []),
         f"- Eval files detected: {', '.join(f'`{f}`' for f in p.eval_files_detected) or 'none'}",
         "",
         "## Detected capabilities",

@@ -48,6 +48,17 @@ def test_tracing_gives_weak_credit_for_latency_and_cost():
         assert "tracing detected" in by_id[dim_id].evidence[0]
 
 
+def test_tracing_credit_without_evals_rates_low_not_none():
+    # "Overall: none" beside weak tracing-credit rows read as inconsistent.
+    scan = ScanResult(repo_path="/tmp/x", signals=["retrieval", "observability:langfuse"])
+    profile = CapabilityProfile(retrieval=True, capabilities=["retrieval"])
+    report = analyze_coverage(scan, profile)
+    assert not report.profile.eval_files_detected
+    by_id = {f.dimension_id: f for f in report.findings}
+    assert by_id["latency_regression"].status == "weak"
+    assert report.overall_coverage == "low"
+
+
 def test_no_tracing_keeps_latency_missing():
     scan = ScanResult(repo_path="/tmp/x", signals=["retrieval"])
     profile = CapabilityProfile(retrieval=True, capabilities=["retrieval"])
@@ -102,6 +113,22 @@ def test_no_eval_files_gives_none_coverage():
     report = analyze_coverage(scan, profile)
     assert report.overall_coverage == "none"
     assert all(f.status == "missing" for f in report.findings)
+
+
+def test_web_grounding_gets_grounding_dims_without_chunking_dims():
+    scan = ScanResult(repo_path="/tmp/x", signals=["web_search", "tool_calling"])
+    profile = CapabilityProfile(
+        capabilities=["tool_calling", "web_grounding"], system_type=["tool_calling_agent"]
+    )
+    report = analyze_coverage(scan, profile)
+    ids = {f.dimension_id for f in report.findings}
+    # Grounding risks apply to web-search systems...
+    assert {"faithfulness", "empty_retrieval", "citation_correctness", "stale_documents"} <= ids
+    # ...but corpus/index mechanics do not.
+    assert "chunk_relevance" not in ids
+    assert "retrieval_recall" not in ids
+    assert "retrieval_precision" not in ids
+    assert "reranking_quality" not in ids
 
 
 def test_non_ai_repo_yields_no_findings():
@@ -175,6 +202,15 @@ def test_judgments_cannot_revoke_tracing_credit():
     )
     assert by_id["latency_regression"].status == "weak"
     assert "tracing detected" in by_id["latency_regression"].evidence[0]
+
+
+def test_profile_rationale_appears_in_markdown():
+    from eval_doctor.report_generator import render_markdown
+
+    report = _rag_report({"evals/run.py": "faithfulness faithfulness faithfulness"})
+    report.profile.rationale = "A RAG pipeline over product docs."
+    md = render_markdown(report)
+    assert "Analysis notes: A RAG pipeline over product docs." in md
 
 
 def test_apply_coverage_judgments_recomputes_overall():

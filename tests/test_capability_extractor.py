@@ -26,6 +26,16 @@ def test_empty_scan_gives_empty_profile():
     assert profile.system_type == []
 
 
+def test_web_search_maps_to_web_grounding_not_retrieval():
+    scan = ScanResult(repo_path="/tmp/x", signals=["web_search", "tool_calling"])
+    profile = extract_static(scan)
+    assert "web_grounding" in profile.capabilities
+    assert "web_search_tool" in profile.tools
+    assert not profile.retrieval
+    assert "rag" not in profile.system_type
+    assert "web_grounding" in capability_tags(profile)
+
+
 def test_capability_tags_include_flags():
     profile = extract_static(scan_repo(FIXTURE))
     tags = capability_tags(profile)
