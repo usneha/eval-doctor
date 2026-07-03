@@ -71,6 +71,13 @@ def audit(
 
     report = analyze_coverage(scan, profile)
 
+    if not report.findings and not profile.system_type:
+        console.print(
+            f"No AI system detected in {scan.repo_path} "
+            f"({scan.files_scanned} files scanned) - nothing to audit."
+        )
+        raise typer.Exit()
+
     if provider is not None and scan.eval_files:
         try:
             with console.status(f"Judging eval coverage via {provider.name}..."):
@@ -108,10 +115,16 @@ def show_taxonomy():
     console.print(table)
 
 
-@app.callback()
-def _main(
-    version: bool = typer.Option(False, "--version", help="Show version and exit."),
-):
-    if version:
+def _print_version(value: bool):
+    if value:
         console.print(f"eval-doctor {__version__}")
         raise typer.Exit()
+
+
+@app.callback()
+def _main(
+    version: bool = typer.Option(
+        False, "--version", help="Show version and exit.", callback=_print_version, is_eager=True
+    ),
+):
+    pass

@@ -45,9 +45,28 @@ def test_audit_llm_flag_without_key_errors(tmp_path, monkeypatch):
     assert "no provider is available" in result.output
 
 
+def test_audit_non_ai_repo_short_circuits(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    (tmp_path / "calc.py").write_text("def add(a, b):\n    return a + b\n")
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["audit", "--repo", str(tmp_path), "--output-dir", str(out)])
+    assert result.exit_code == 0, result.output
+    assert "nothing to audit" in result.output
+    assert not (out / "eval_doctor_findings.json").exists()
+
+
 def test_audit_missing_repo_errors(tmp_path):
     result = runner.invoke(app, ["audit", "--repo", str(tmp_path / "nope")])
     assert result.exit_code == 1
+
+
+def test_version_flag():
+    from eval_doctor import __version__
+
+    result = runner.invoke(app, ["--version"])
+    assert result.exit_code == 0
+    assert f"eval-doctor {__version__}" in result.output
 
 
 def test_show_taxonomy():

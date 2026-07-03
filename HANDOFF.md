@@ -8,11 +8,11 @@ CLI that scans an AI-system repo, infers capabilities, compares them against a b
 40-dimension eval taxonomy, and reports what the builder is **not** evaluating.
 "A linter for AI evals." Full product vision: `# Eval Doctor — Project Brief.md`.
 
-## Status: MVP complete, P0 fixes done (2026-07-02)
+## Status: MVP complete, P0 + P1 fixes done (2026-07-02)
 
-`eval-doctor audit` and `eval-doctor show-taxonomy` work end-to-end. 42 tests, all green.
-Verified against three real repos (see Verification below). One local commit on the
-mono-repo `main`, intentionally **not pushed yet**; the P0 fixes below are uncommitted.
+`eval-doctor audit` and `eval-doctor show-taxonomy` work end-to-end. 45 tests, all green.
+Verified against three real repos (see Verification below). Local commits on the
+mono-repo `main`, intentionally **not pushed yet**.
 
 ## Core design decisions (do not regress these)
 
@@ -125,18 +125,25 @@ boilerplate. Ranked by leverage:
    use them. Note: manifest deps in pyproject/package.json are still only checked
    against known tables (requirements*.txt is fully parsed).
 
-### P1 — trust and launch hygiene
+### P1 — DONE (2026-07-02)
 
-4. **No-AI-repo guard (confirmed bug, has repro).** `dimensions_for` applies
-   `"any"` dimensions unconditionally, so a plain arithmetic library gets told to
-   add prompt-injection evals (verified on an empty fixture). If no LLM signals are
-   detected, short-circuit with "nothing to audit."
-5. **OSS launch gaps:** no LICENSE file (pyproject claims MIT), no CI workflow
-   (zero-key test suite is CI-ready), version duplicated in `__init__.py` +
-   `pyproject.toml`.
-6. **Confidence is theater.** Static confidence = `0.3 + 0.08 x capability_count`;
-   LLM confidence is uncalibrated self-report. Either make it mean something or
-   present it more honestly (e.g. drop the % and show signal counts).
+4. **No-AI-repo guard — done.** `analyze_coverage` returns an empty report
+   ("No AI system detected - nothing to audit") when the profile has no
+   system_type and no capability tags; the CLI prints the message and exits 0
+   without writing report files. Guard runs after LLM enrichment, so a custom
+   AI system the LLM recognizes still gets audited.
+5. **OSS launch gaps — done.** MIT `LICENSE` added; `.github/workflows/ci.yml`
+   (zero-key pytest, Python 3.10-3.13 matrix — 3.10 floor matters:
+   `sys.stdlib_module_names` needs it); `__init__.py` now reads the version from
+   package metadata (pyproject is the single source). Bonus: `--version` was
+   silently broken (callback never fired without a subcommand) — fixed with an
+   eager option callback + regression test.
+6. **Confidence removed, not reframed — done.** The `confidence` field is gone
+   from `CapabilityProfile` entirely (display AND JSON — an uncalibrated number
+   in the findings file misleads the same way the % did), along with the static
+   formula and the LLM prompt rule. Reports show
+   "N signals across M files" via `AuditReport.files_scanned` instead.
+   `examples/sample_report.md` regenerated (also picks up P0 related-code).
 
 ### P2 — accuracy refinements (each needs a real counterexample first)
 

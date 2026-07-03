@@ -18,14 +18,12 @@ def test_fixture_profile():
     assert "sql_tool" in profile.tools
     assert profile.eval_files_detected == ["evals/test_faithfulness.py"]
     assert profile.source == "static"
-    assert 0.3 < profile.confidence <= 0.75
 
 
-def test_empty_scan_gives_low_confidence_profile():
+def test_empty_scan_gives_empty_profile():
     profile = extract_static(ScanResult(repo_path="/tmp/nothing"))
     assert profile.capabilities == []
     assert profile.system_type == []
-    assert profile.confidence == 0.2
 
 
 def test_capability_tags_include_flags():

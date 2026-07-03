@@ -9,7 +9,7 @@ description = "Know what you are not testing before you ship - an eval coverage 
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "Sneha Upadhyay" }]
+authors = [{ name = "Sneha Upadhyaula" }]
 keywords = ["evals", "llm", "rag", "agents", "testing", "evaluation"]
 classifiers = [
     "Development Status :: 3 - Alpha",

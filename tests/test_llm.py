@@ -17,14 +17,12 @@ def test_anthropic_provider_enriches_profile():
         capabilities=["retrieval"],
         retrieval=True,
         eval_files_detected=["evals/test_faithfulness.py"],
-        confidence=0.5,
     )
     llm_profile = CapabilityProfile(
         system_type=["rag"],
         capabilities=["retrieval", "reranking"],
         retrieval=True,
         eval_files_detected=[],  # model dropped these - must be restored
-        confidence=0.9,
     )
     client = _mock_client(llm_profile)
     provider = AnthropicProvider(client=client)
@@ -46,10 +44,8 @@ def test_anthropic_provider_enriches_profile():
 def test_openai_provider_enriches_profile():
     from eval_doctor.llm import OpenAIProvider
 
-    static = CapabilityProfile(capabilities=["retrieval"], retrieval=True, confidence=0.5)
-    llm_profile = CapabilityProfile(
-        system_type=["rag"], capabilities=["retrieval"], retrieval=True, confidence=0.9
-    )
+    static = CapabilityProfile(capabilities=["retrieval"], retrieval=True)
+    llm_profile = CapabilityProfile(system_type=["rag"], capabilities=["retrieval"], retrieval=True)
     client = MagicMock()
     completion = MagicMock()
     completion.choices = [MagicMock()]

@@ -34,8 +34,7 @@ rule/data files that merely mention SQL are not SQL usage).
 did not recognize - use them to spot AI frameworks and capabilities the static \
 tables miss (e.g. pydantic_ai implies tool calling).
 - system_type values: rag, tool_calling_agent, sql_agent, memory_agent, \
-llm_pipeline, or similar short snake_case labels.
-- Set confidence to your own confidence in the final profile (0-1)."""
+llm_pipeline, or similar short snake_case labels."""
 
 
 _COVERAGE_SYSTEM_PROMPT = """You are Eval Doctor's coverage judge. You are \

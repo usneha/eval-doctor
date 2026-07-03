@@ -71,10 +71,6 @@ def extract_static(scan: ScanResult) -> CapabilityProfile:
         profile.system_type.append("llm_pipeline")
 
     profile.eval_files_detected = list(scan.eval_files)
-
-    # Static analysis sees imports and patterns, not intent - cap confidence.
-    strong = len(profile.capabilities)
-    profile.confidence = min(0.75, 0.3 + 0.08 * strong) if strong else 0.2
     return profile
 
 

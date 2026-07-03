@@ -41,7 +41,6 @@ class CapabilityProfile(BaseModel):
     sql: bool = False
     browser: bool = False
     eval_files_detected: list[str] = Field(default_factory=list)
-    confidence: float = 0.0
     source: Literal["static", "static+llm"] = "static"
 
 
@@ -95,6 +94,7 @@ class AuditReport(BaseModel):
 
     repo_path: str
     profile: CapabilityProfile
+    files_scanned: int = 0
     signals: list[str] = Field(default_factory=list)
     findings: list[CoverageFinding] = Field(default_factory=list)
     overall_coverage: Literal["high", "medium", "low", "none"] = "none"

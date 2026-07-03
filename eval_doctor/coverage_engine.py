@@ -40,6 +40,17 @@ def _observed_keywords(
 
 def analyze_coverage(scan: ScanResult, profile: CapabilityProfile) -> AuditReport:
     tags = capability_tags(profile)
+    # No detected AI system means nothing to audit - without this guard the
+    # "any" dimensions would tell a plain arithmetic library to add
+    # prompt-injection evals.
+    if not profile.system_type and not tags:
+        return AuditReport(
+            repo_path=scan.repo_path,
+            profile=profile,
+            files_scanned=scan.files_scanned,
+            signals=scan.signals,
+            recommended_next_step="No AI system detected - nothing to audit.",
+        )
     expected = dimensions_for(tags)
     observability = sorted(s for s in scan.signals if s.startswith("observability:"))
 
@@ -87,7 +98,11 @@ def analyze_coverage(scan: ScanResult, profile: CapabilityProfile) -> AuditRepor
         )
 
     report = AuditReport(
-        repo_path=scan.repo_path, profile=profile, signals=scan.signals, findings=findings
+        repo_path=scan.repo_path,
+        profile=profile,
+        files_scanned=scan.files_scanned,
+        signals=scan.signals,
+        findings=findings,
     )
     report.overall_coverage = _overall(findings, has_evals=bool(scan.eval_files))
     report.recommended_next_step = _next_step(findings)

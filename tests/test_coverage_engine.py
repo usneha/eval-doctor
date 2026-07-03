@@ -104,6 +104,16 @@ def test_no_eval_files_gives_none_coverage():
     assert all(f.status == "missing" for f in report.findings)
 
 
+def test_non_ai_repo_yields_no_findings():
+    # Without the guard, "any" dimensions would tell a plain arithmetic
+    # library to add prompt-injection evals.
+    scan = ScanResult(repo_path="/tmp/mathlib", files_scanned=12)
+    report = analyze_coverage(scan, CapabilityProfile())
+    assert report.findings == []
+    assert report.overall_coverage == "none"
+    assert "nothing to audit" in report.recommended_next_step
+
+
 def test_gaps_reference_the_repos_own_code():
     report = _fixture_report()
     by_id = {f.dimension_id: f for f in report.findings}
