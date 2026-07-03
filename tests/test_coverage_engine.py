@@ -63,7 +63,9 @@ def _rag_report(eval_file_contents):
         eval_files=list(eval_file_contents),
         eval_file_contents=eval_file_contents,
     )
-    profile = CapabilityProfile(retrieval=True, capabilities=["retrieval"])
+    profile = CapabilityProfile(
+        retrieval=True, capabilities=["retrieval"], eval_files_detected=list(eval_file_contents)
+    )
     return analyze_coverage(scan, profile)
 
 
@@ -100,3 +102,81 @@ def test_no_eval_files_gives_none_coverage():
     report = analyze_coverage(scan, profile)
     assert report.overall_coverage == "none"
     assert all(f.status == "missing" for f in report.findings)
+
+
+def test_gaps_reference_the_repos_own_code():
+    report = _fixture_report()
+    by_id = {f.dimension_id: f for f in report.findings}
+    # The tool-timeout gap should point at the fixture's actual tool code.
+    assert any("app/agent.py" in loc for loc in by_id["tool_timeout"].related_code)
+    assert len(by_id["tool_timeout"].related_code) <= 3
+    # Covered dimensions carry eval evidence instead.
+    assert by_id["faithfulness"].related_code == []
+
+
+def test_apply_coverage_judgments_overrides_status():
+    from eval_doctor.coverage_engine import apply_coverage_judgments
+    from eval_doctor.schemas import CoverageJudgment
+
+    report = _rag_report({"evals/run.py": "# TODO: measure faithfulness someday"})
+    by_id = {f.dimension_id: f for f in report.findings}
+    assert by_id["faithfulness"].status == "weak"  # keyword match on a comment
+
+    apply_coverage_judgments(
+        report,
+        [
+            CoverageJudgment(
+                dimension_id="faithfulness",
+                status="missing",
+                rationale="Only a TODO comment in evals/run.py; nothing is computed.",
+            ),
+            CoverageJudgment(dimension_id="not_a_real_dimension", status="covered"),
+        ],
+    )
+    finding = by_id["faithfulness"]
+    assert finding.status == "missing"
+    assert finding.judged_by == "llm"
+    assert "TODO" in finding.rationale
+    # Unknown dimension ids are dropped, not added.
+    assert "not_a_real_dimension" not in {f.dimension_id for f in report.findings}
+
+
+def test_judgments_cannot_revoke_tracing_credit():
+    from eval_doctor.coverage_engine import apply_coverage_judgments
+    from eval_doctor.schemas import CoverageJudgment
+
+    scan = ScanResult(
+        repo_path="/tmp/x",
+        signals=["retrieval", "observability:langsmith"],
+        eval_files=["evals/run.py"],
+        eval_file_contents={"evals/run.py": "faithfulness faithfulness faithfulness"},
+    )
+    profile = CapabilityProfile(
+        retrieval=True, capabilities=["retrieval"], eval_files_detected=["evals/run.py"]
+    )
+    report = analyze_coverage(scan, profile)
+    by_id = {f.dimension_id: f for f in report.findings}
+    assert by_id["latency_regression"].status == "weak"  # tracing credit
+
+    # The judge only sees eval files, so its "missing" cannot undo the credit.
+    apply_coverage_judgments(
+        report,
+        [CoverageJudgment(dimension_id="latency_regression", status="missing", rationale="no tests")],
+    )
+    assert by_id["latency_regression"].status == "weak"
+    assert "tracing detected" in by_id["latency_regression"].evidence[0]
+
+
+def test_apply_coverage_judgments_recomputes_overall():
+    from eval_doctor.coverage_engine import apply_coverage_judgments
+    from eval_doctor.schemas import CoverageJudgment
+
+    report = _rag_report({"evals/run.py": "runs the golden set"})
+    assert report.overall_coverage != "high"
+    judgments = [
+        CoverageJudgment(dimension_id=f.dimension_id, status="covered", rationale="tested")
+        for f in report.findings
+    ]
+    apply_coverage_judgments(report, judgments)
+    assert report.overall_coverage == "high"
+    assert "Coverage looks strong" in report.recommended_next_step

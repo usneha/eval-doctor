@@ -68,6 +68,26 @@ class CoverageFinding(BaseModel):
     severity: Severity
     evidence: list[str] = Field(default_factory=list)
     recommendation: str = ""
+    # Where in the scanned repo the capability behind this dimension lives -
+    # anchors recommendations to the user's actual code.
+    related_code: list[str] = Field(default_factory=list)
+    # Set when an LLM judged this dimension from the eval file contents.
+    rationale: str = ""
+    judged_by: Literal["static", "llm"] = "static"
+
+
+class CoverageJudgment(BaseModel):
+    """LLM verdict on whether the eval files really test one dimension."""
+
+    dimension_id: str
+    status: CoverageStatus
+    rationale: str = ""
+
+
+class CoverageJudgments(BaseModel):
+    """Structured-output wrapper for a batch of coverage judgments."""
+
+    judgments: list[CoverageJudgment] = Field(default_factory=list)
 
 
 class AuditReport(BaseModel):

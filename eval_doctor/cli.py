@@ -11,7 +11,7 @@ from rich.table import Table
 
 from . import __version__
 from .capability_extractor import extract_static
-from .coverage_engine import analyze_coverage
+from .coverage_engine import analyze_coverage, apply_coverage_judgments
 from .llm import get_default_provider
 from .report_generator import print_console_report, write_reports
 from .scanner import scan_repo
@@ -66,10 +66,22 @@ def audit(
         console.print(
             "[dim]Static analysis only - set ANTHROPIC_API_KEY or OPENAI_API_KEY "
             "(and pip install 'eval-doctor\\[anthropic]' or 'eval-doctor\\[openai]') "
-            "for deeper capability detection.[/dim]"
+            "for deeper capability detection and eval-quality judgment.[/dim]"
         )
 
     report = analyze_coverage(scan, profile)
+
+    if provider is not None and scan.eval_files:
+        try:
+            with console.status(f"Judging eval coverage via {provider.name}..."):
+                judgments = provider.judge_coverage(scan.eval_file_contents, report.findings)
+            apply_coverage_judgments(report, judgments)
+        except Exception as exc:  # degrade, don't crash the audit
+            console.print(
+                f"[yellow]warning:[/yellow] LLM coverage judgment failed ({exc}); "
+                "keeping keyword-based coverage."
+            )
+
     print_console_report(report, console)
 
     try:

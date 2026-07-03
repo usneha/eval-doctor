@@ -6,10 +6,26 @@ The static pass always runs and needs no API key. An optional LLM provider
 
 from __future__ import annotations
 
-from .schemas import CapabilityProfile, ScanResult
+from .schemas import CapabilityProfile, Evidence, ScanResult
 
 _RETRIEVAL_SIGNALS = {"retrieval", "embedding", "chunking", "query_rewriting", "reranking"}
 _TOOL_SIGNALS = {"tool_calling", "http_tool"}
+
+# Which scanner signals substantiate each capability tag (used to attach
+# repo evidence to the taxonomy dimensions selected by that tag).
+_TAG_SIGNALS: dict[str, set[str]] = {
+    "retrieval": _RETRIEVAL_SIGNALS,
+    "tool_calling": _TOOL_SIGNALS,
+    "sql": {"sql", "sql_query_text"},
+    "browser": {"browser"},
+    "memory": {"memory"},
+    "embedding": {"embedding"},
+    "chunking": {"chunking"},
+    "query_rewriting": {"query_rewriting"},
+    "reranking": {"reranking"},
+    "prompting": {"prompt_template"},
+}
+_TAG_SIGNAL_PREFIXES: dict[str, tuple[str, ...]] = {"retrieval": ("vector_db:",)}
 
 
 def _has_prefix(signals: list[str], prefix: str) -> bool:
@@ -60,6 +76,19 @@ def extract_static(scan: ScanResult) -> CapabilityProfile:
     strong = len(profile.capabilities)
     profile.confidence = min(0.75, 0.3 + 0.08 * strong) if strong else 0.2
     return profile
+
+
+def evidence_for_tags(evidence: list[Evidence], tags: list[str]) -> list[Evidence]:
+    """Scanner evidence that substantiates any of the given capability tags."""
+    signals: set[str] = set()
+    prefixes: tuple[str, ...] = ()
+    for tag in tags:
+        signals |= _TAG_SIGNALS.get(tag, set())
+        prefixes += _TAG_SIGNAL_PREFIXES.get(tag, ())
+    return [
+        e for e in evidence
+        if e.snippet and (e.signal in signals or e.signal.startswith(prefixes))
+    ]
 
 
 def capability_tags(profile: CapabilityProfile) -> set[str]:

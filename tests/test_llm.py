@@ -80,6 +80,72 @@ def test_openai_provider_raises_on_unparsed_response():
         OpenAIProvider(client=client).extract([], CapabilityProfile())
 
 
+def _finding(dimension_id: str, status: str = "missing"):
+    from eval_doctor.schemas import CoverageFinding
+
+    return CoverageFinding(
+        dimension_id=dimension_id,
+        dimension_name=dimension_id.replace("_", " "),
+        category="RAG",
+        status=status,
+        severity="high",
+    )
+
+
+def test_anthropic_provider_judges_coverage():
+    from eval_doctor.schemas import CoverageJudgment, CoverageJudgments
+
+    judgments = CoverageJudgments(
+        judgments=[
+            CoverageJudgment(
+                dimension_id="faithfulness", status="covered", rationale="ragas metric computed"
+            )
+        ]
+    )
+    client = MagicMock()
+    response = MagicMock()
+    response.parsed_output = judgments
+    client.messages.parse.return_value = response
+    provider = AnthropicProvider(client=client)
+
+    result = provider.judge_coverage(
+        {"evals/run.py": "evaluate(metrics=[faithfulness])"},
+        [_finding("faithfulness", status="weak"), _finding("empty_retrieval")],
+    )
+
+    assert result[0].dimension_id == "faithfulness"
+    call = client.messages.parse.call_args.kwargs
+    assert call["output_format"] is CoverageJudgments
+    content = call["messages"][0]["content"]
+    # The judge must see the eval file contents and every expected dimension.
+    assert "evaluate(metrics=[faithfulness])" in content
+    assert "evals/run.py" in content
+    assert "empty_retrieval" in content
+    # ... but NOT the static verdict - it anchors the judge (0 flips across
+    # 52 dims in live runs when it was included).
+    assert "static verdict" not in content
+
+
+def test_openai_provider_judges_coverage():
+    from eval_doctor.llm import OpenAIProvider
+    from eval_doctor.schemas import CoverageJudgment, CoverageJudgments
+
+    client = MagicMock()
+    completion = MagicMock()
+    completion.choices = [MagicMock()]
+    completion.choices[0].message.parsed = CoverageJudgments(
+        judgments=[CoverageJudgment(dimension_id="faithfulness", status="missing")]
+    )
+    client.chat.completions.parse.return_value = completion
+
+    result = OpenAIProvider(client=client).judge_coverage(
+        {"evals/run.py": "x"}, [_finding("faithfulness")]
+    )
+    assert result[0].status == "missing"
+    call = client.chat.completions.parse.call_args.kwargs
+    assert call["response_format"] is CoverageJudgments
+
+
 def test_default_provider_none_without_key(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)

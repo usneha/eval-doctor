@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import re
 
-from .capability_extractor import capability_tags
-from .schemas import AuditReport, CapabilityProfile, CoverageFinding, ScanResult
+from .capability_extractor import capability_tags, evidence_for_tags
+from .schemas import AuditReport, CapabilityProfile, CoverageFinding, CoverageJudgment, ScanResult
 from .taxonomy import dimensions_for
 
 _SEVERITY_WEIGHT = {"low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -14,6 +14,8 @@ _STATUS_SCORE = {"covered": 1.0, "weak": 0.5, "missing": 0.0}
 # Tracing/observability tooling gives you the data to catch these regressions
 # even without explicit evals - worth partial credit, never full.
 _OBSERVABILITY_CREDIT_DIMS = {"latency_regression", "cost_regression"}
+
+_MAX_RELATED_CODE = 3
 
 
 def _normalize(text: str) -> str:
@@ -61,6 +63,16 @@ def analyze_coverage(scan: ScanResult, profile: CapabilityProfile) -> AuditRepor
             status = "weak"
             names = ", ".join(s.split(":", 1)[1] for s in observability)
             evidence = [f"tracing detected ({names}) - data exists, but no regression check on it"]
+        # Anchor gaps to the code that makes the dimension apply, so the
+        # recommendation reads as "this file needs it", not boilerplate.
+        related_code: list[str] = []
+        if status != "covered":
+            for ev in evidence_for_tags(scan.evidence, dim.applies_when):
+                line = f"{ev.path}: {ev.snippet}"
+                if line not in related_code:
+                    related_code.append(line)
+                if len(related_code) >= _MAX_RELATED_CODE:
+                    break
         findings.append(
             CoverageFinding(
                 dimension_id=dim.id,
@@ -70,6 +82,7 @@ def analyze_coverage(scan: ScanResult, profile: CapabilityProfile) -> AuditRepor
                 severity=dim.severity_default,
                 evidence=evidence,
                 recommendation=dim.recommendation,
+                related_code=related_code,
             )
         )
 
@@ -79,6 +92,37 @@ def analyze_coverage(scan: ScanResult, profile: CapabilityProfile) -> AuditRepor
     report.overall_coverage = _overall(findings, has_evals=bool(scan.eval_files))
     report.recommended_next_step = _next_step(findings)
     return report
+
+
+def apply_coverage_judgments(report: AuditReport, judgments: list[CoverageJudgment]) -> None:
+    """Merge LLM coverage judgments into the report, in place.
+
+    The LLM read the actual eval file contents, so its verdict overrides the
+    keyword-based status. Judgments for dimensions the taxonomy did not select
+    are dropped - the LLM cannot add or remove expected dimensions. The
+    observability credit floor survives: the judge only sees eval files, so a
+    "missing" verdict cannot revoke weak credit granted for tracing data.
+    """
+    has_observability = any(s.startswith("observability:") for s in report.signals)
+    by_id = {f.dimension_id: f for f in report.findings}
+    for judgment in judgments:
+        finding = by_id.get(judgment.dimension_id)
+        if finding is None:
+            continue
+        status = judgment.status
+        if (
+            status == "missing"
+            and finding.dimension_id in _OBSERVABILITY_CREDIT_DIMS
+            and has_observability
+        ):
+            status = "weak"
+        finding.status = status
+        finding.rationale = judgment.rationale
+        finding.judged_by = "llm"
+    report.overall_coverage = _overall(
+        report.findings, has_evals=bool(report.profile.eval_files_detected)
+    )
+    report.recommended_next_step = _next_step(report.findings)
 
 
 def _overall(findings: list[CoverageFinding], has_evals: bool) -> str:

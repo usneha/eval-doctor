@@ -57,6 +57,53 @@ def test_output_artifacts_are_not_eval_files():
     assert _is_eval_file("evals/test_faithfulness.py", "")
 
 
+def test_unknown_imports_become_generic_evidence(tmp_path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "main.py").write_text(
+        "import os\nimport pydantic_ai\nfrom app import helpers\n"
+    )
+    (tmp_path / "app" / "helpers.py").write_text("")
+    (tmp_path / "requirements.txt").write_text("smolagents>=1.0\n")
+
+    result = scan_repo(tmp_path)
+    unknown = {e.snippet for e in result.evidence if e.signal == "unknown_import"}
+    assert "import pydantic_ai" in unknown  # not in the signal tables
+    assert "dependency: smolagents" in unknown  # unmatched manifest dep
+    assert "import os" not in unknown  # stdlib
+    assert "import app" not in unknown  # repo-local module
+    assert "unknown_import" in result.signals
+
+
+def test_known_imports_are_not_duplicated_as_unknown():
+    result = scan_repo(FIXTURE)
+    unknown = [e for e in result.evidence if e.signal == "unknown_import"]
+    known_signals = {e.signal for e in result.evidence}
+    assert "framework:langchain" in known_signals
+    assert all("langchain" not in e.snippet for e in unknown)
+
+
+def test_sql_text_requires_select_from_in_code(tmp_path):
+    # Real counterexamples from ai-learning-coach: prose and detection-rule
+    # data files must not read as SQL usage.
+    (tmp_path / "ARCHITECTURE.md").write_text(
+        "The agent must select resources from those results before calling this tool."
+    )
+    (tmp_path / "signals.yaml").write_text('- pattern: "select .* from users"\n')
+    (tmp_path / "notes.py").write_text(
+        '# we select the best option\nmsg = "coach must select from the eligible set"\n'
+    )
+    result = scan_repo(tmp_path)
+    assert "sql_query_text" not in result.signals
+
+
+def test_sql_text_detected_in_code():
+    result = scan_repo(FIXTURE)  # agent.py holds a real SELECT ... FROM string
+    assert "sql_query_text" in result.signals
+    ev = next(e for e in result.evidence if e.signal == "sql_query_text")
+    assert ev.path == "app/agent.py"
+    assert "SELECT" in ev.snippet
+
+
 def test_missing_repo_raises():
     import pytest
 

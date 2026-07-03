@@ -1,9 +1,10 @@
 """Optional LLM enrichment layer.
 
 The deterministic pipeline is fully functional without this module. Providers
-implement one narrow contract: evidence + static profile in, corrected
-CapabilityProfile out. Adding a new provider (OpenAI, local models, ...) means
-implementing `LLMProvider` and wiring it into `get_default_provider`.
+implement two narrow contracts: enrich a static capability profile from
+evidence, and judge real eval coverage from eval file contents. Adding a new
+provider (local models, ...) means implementing `LLMProvider` and wiring it
+into `get_default_provider`.
 """
 
 from __future__ import annotations
@@ -11,11 +12,12 @@ from __future__ import annotations
 import os
 from typing import Protocol
 
-from .schemas import CapabilityProfile, Evidence
+from .schemas import CapabilityProfile, CoverageFinding, CoverageJudgment, CoverageJudgments, Evidence
 
 ANTHROPIC_MODEL = "claude-opus-4-8"
 OPENAI_MODEL = "gpt-4o-mini"
 MAX_EVIDENCE_ITEMS = 80
+MAX_EVAL_CONTENT_CHARS = 48_000
 
 _SYSTEM_PROMPT = """You are Eval Doctor's capability analyst. You are given \
 evidence snippets extracted from an AI system's repository, plus a capability \
@@ -26,20 +28,44 @@ Rules:
 - Static analysis misses custom-built systems (e.g. hand-rolled RAG without a \
 framework) - infer those from the evidence when clear.
 - Remove static-analysis false positives (e.g. an sqlite cache is not a SQL \
-agent; a plain HTTP call is not necessarily a tool).
+agent; a plain HTTP call is not necessarily a tool; documentation, prose, or \
+rule/data files that merely mention SQL are not SQL usage).
+- Evidence marked `unknown_import` lists imports/dependencies static analysis \
+did not recognize - use them to spot AI frameworks and capabilities the static \
+tables miss (e.g. pydantic_ai implies tool calling).
 - system_type values: rag, tool_calling_agent, sql_agent, memory_agent, \
 llm_pipeline, or similar short snake_case labels.
 - Set confidence to your own confidence in the final profile (0-1)."""
 
 
+_COVERAGE_SYSTEM_PROMPT = """You are Eval Doctor's coverage judge. You are \
+given the eval/test files found in an AI system's repository, plus the eval \
+dimensions the system should cover. Judge, per dimension, whether the eval \
+files actually test it.
+
+Rules:
+- covered: an automated check meaningfully exercises this dimension (a metric \
+is computed, an assertion is made, or cases specifically target it).
+- weak: touched only incidentally, partially, or with trivially few cases.
+- missing: not tested. A keyword in a comment, docstring, or TODO is not a test.
+- Judge only from the eval files shown; do not assume other tests exist.
+- Return one judgment per listed dimension, using its exact dimension_id.
+- rationale: one short sentence naming the file/metric/case that justifies \
+the verdict."""
+
+
 class LLMProvider(Protocol):
-    """One narrow contract: enrich a static capability profile."""
+    """Two narrow contracts: enrich a static profile, judge eval coverage."""
 
     name: str
 
     def extract(
         self, evidence: list[Evidence], static_profile: CapabilityProfile
     ) -> CapabilityProfile: ...
+
+    def judge_coverage(
+        self, eval_file_contents: dict[str, str], findings: list[CoverageFinding]
+    ) -> list[CoverageJudgment]: ...
 
 
 def _evidence_message(evidence: list[Evidence], static_profile: CapabilityProfile) -> str:
@@ -50,6 +76,32 @@ def _evidence_message(evidence: list[Evidence], static_profile: CapabilityProfil
     return (
         f"Static profile:\n{static_profile.model_dump_json(indent=2)}\n\n"
         f"Evidence from the repository:\n{evidence_lines or '- (none)'}"
+    )
+
+
+def _coverage_message(
+    eval_file_contents: dict[str, str], findings: list[CoverageFinding]
+) -> str:
+    from .taxonomy import TAXONOMY
+
+    descriptions = {d.id: d.description for d in TAXONOMY}
+    # Deliberately no static verdict here - showing it anchors the judge
+    # (0 flips across 52 dims in live runs) and defeats independent judgment.
+    dim_lines = "\n".join(
+        f"- {f.dimension_id}: {f.dimension_name} - {descriptions.get(f.dimension_id, '')}"
+        for f in findings
+    )
+    sections = []
+    budget = MAX_EVAL_CONTENT_CHARS
+    for path, content in eval_file_contents.items():
+        if budget <= 0:
+            break
+        body = content[:budget]
+        budget -= len(body)
+        sections.append(f"--- {path} ---\n{body}")
+    return (
+        f"Expected eval dimensions:\n{dim_lines}\n\n"
+        "Eval files found in the repository:\n\n" + "\n\n".join(sections)
     )
 
 
@@ -84,6 +136,20 @@ class AnthropicProvider:
         )
         return _finalize(response.parsed_output, static_profile)
 
+    def judge_coverage(
+        self, eval_file_contents: dict[str, str], findings: list[CoverageFinding]
+    ) -> list[CoverageJudgment]:
+        response = self._client.messages.parse(
+            model=self._model,
+            max_tokens=4096,
+            system=_COVERAGE_SYSTEM_PROMPT,
+            messages=[
+                {"role": "user", "content": _coverage_message(eval_file_contents, findings)}
+            ],
+            output_format=CoverageJudgments,
+        )
+        return response.parsed_output.judgments
+
 
 class OpenAIProvider:
     name = "openai"
@@ -111,6 +177,22 @@ class OpenAIProvider:
         if profile is None:
             raise ValueError("model returned no parsed profile")
         return _finalize(profile, static_profile)
+
+    def judge_coverage(
+        self, eval_file_contents: dict[str, str], findings: list[CoverageFinding]
+    ) -> list[CoverageJudgment]:
+        completion = self._client.chat.completions.parse(
+            model=self._model,
+            messages=[
+                {"role": "system", "content": _COVERAGE_SYSTEM_PROMPT},
+                {"role": "user", "content": _coverage_message(eval_file_contents, findings)},
+            ],
+            response_format=CoverageJudgments,
+        )
+        parsed = completion.choices[0].message.parsed
+        if parsed is None:
+            raise ValueError("model returned no parsed judgments")
+        return parsed.judgments
 
 
 def get_default_provider() -> LLMProvider | None:

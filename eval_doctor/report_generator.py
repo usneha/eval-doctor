@@ -119,9 +119,16 @@ def render_markdown(report: AuditReport) -> str:
             if f.evidence:
                 lines.append(f"Evidence: {'; '.join(f.evidence)}")
                 lines.append("")
+            if f.rationale:
+                lines.append(f"LLM judgment: {f.rationale}")
+                lines.append("")
             if f.status != "covered":
                 lines.append(f"Recommendation: {f.recommendation}")
                 lines.append("")
+                if f.related_code:
+                    lines.append("Relevant code in this repo:")
+                    lines += [f"- `{loc}`" for loc in f.related_code]
+                    lines.append("")
 
     lines += [
         "## Verdict",

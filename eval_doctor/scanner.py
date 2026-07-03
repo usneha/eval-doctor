@@ -9,6 +9,7 @@ anywhere.
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 from typing import Literal
 
@@ -28,6 +29,7 @@ MAX_FILE_BYTES = 512_000
 MAX_SNIPPET_CHARS = 240
 MAX_EVIDENCE_PER_SIGNAL = 5
 MAX_EVAL_FILE_CHARS = 20_000
+MAX_UNKNOWN_IMPORTS = 30
 
 # Import-name -> signal. Matched against `import x` / `from x import` in code,
 # and against dependency names in config files (pyproject, package.json, ...).
@@ -102,7 +104,6 @@ PATTERN_SIGNALS: dict[str, str] = {
     "prompt_template": "prompt_template",
     "prompttemplate": "prompt_template",
     "chat_prompt": "prompt_template",
-    "select ": "sql_query_text",
     "conversationbuffermemory": "memory",
     "conversation_memory": "memory",
     "chat_history": "memory",
@@ -117,6 +118,13 @@ PATTERN_SIGNALS: dict[str, str] = {
 
 REQUIREMENTS_FILE_RE = re.compile(r"^requirements[-\w.]*\.txt$")
 REQUIREMENT_LINE_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
+
+# SQL query text: uppercase SELECT...FROM on one line, only in code files.
+# Lowercase/prose matches ("select resources from those results" in docs,
+# "must select from the planner's set" in a test string) and rule/data files
+# describing SQL produced false sql capabilities (found via ai-learning-coach);
+# the sql import signals remain the primary detector.
+SQL_QUERY_RE = re.compile(r"\bSELECT\b[^;\n]{0,200}?\bFROM\b")
 
 EVAL_DIR_NAMES = {"evals", "eval", "evaluations", "evaluation"}
 # Generated artifacts, not eval definitions - keyword-matching model output
@@ -211,6 +219,25 @@ def scan_repo(repo_path: str | Path, evals_path: str | Path | None = None) -> Sc
         extra = [f for f in _iter_files(evals_dir) if f not in files]
         files.extend(extra)
 
+    # Module names that resolve to the repo itself (its packages/modules),
+    # used to keep first-party imports out of unknown_import evidence.
+    local_modules = {p.stem.lower() for p in files if p.suffix == ".py"}
+    for path in files:
+        try:
+            rel_parts = path.relative_to(repo).parts
+        except ValueError:
+            rel_parts = (path.parent.name, path.name)
+        for part in rel_parts[:-1]:
+            local_modules.add(part.lower())
+    # module name -> (rel path, snippet) for imports/deps no signal table knows.
+    unknown_imports: dict[str, tuple[str, str]] = {}
+
+    def note_unknown(module: str, path: str, snippet: str) -> None:
+        module = module.lower()
+        if module in sys.stdlib_module_names or module in local_modules:
+            return
+        unknown_imports.setdefault(module, (path, snippet))
+
     for path in files:
         try:
             content = path.read_text(encoding="utf-8", errors="ignore")
@@ -228,6 +255,11 @@ def scan_repo(repo_path: str | Path, evals_path: str | Path | None = None) -> Sc
                 signal = _import_signal(module.lower())
                 if signal:
                     add_evidence(signal, rel, "import", f"import {module}")
+                else:
+                    note_unknown(module, rel, f"import {module}")
+            sql_match = SQL_QUERY_RE.search(content)
+            if sql_match:
+                add_evidence("sql_query_text", rel, "pattern", _snippet(content, sql_match.start()))
         elif path.suffix in CONFIG_EXTENSIONS:
             for dep, signal in IMPORT_SIGNALS.items():
                 needle = dep.replace("_", "-")
@@ -242,6 +274,8 @@ def scan_repo(repo_path: str | Path, evals_path: str | Path | None = None) -> Sc
                 signal = _import_signal(dep)
                 if signal:
                     add_evidence(signal, rel, "pattern", f"dependency: {match.group(1)}")
+                else:
+                    note_unknown(dep, rel, f"dependency: {match.group(1)}")
 
         for needle, signal in PATTERN_SIGNALS.items():
             idx = lower.find(needle)
@@ -252,5 +286,16 @@ def scan_repo(repo_path: str | Path, evals_path: str | Path | None = None) -> Sc
             result.eval_files.append(rel)
             result.eval_file_contents[rel] = content[:MAX_EVAL_FILE_CHARS]
             add_evidence("existing_evals", rel, "filename", f"eval file: {rel}")
+
+    # Imports/deps the signal tables don't know still go to the LLM as generic
+    # evidence, so an unlisted framework degrades detection instead of hiding it.
+    if unknown_imports:
+        result.signals.append("unknown_import")
+        for module in sorted(unknown_imports)[:MAX_UNKNOWN_IMPORTS]:
+            ev_path, snippet = unknown_imports[module]
+            kind = "import" if snippet.startswith("import ") else "pattern"
+            result.evidence.append(
+                Evidence(path=ev_path, kind=kind, signal="unknown_import", snippet=snippet)
+            )
 
     return result
