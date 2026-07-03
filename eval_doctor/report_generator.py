@@ -45,6 +45,9 @@ def print_console_report(report: AuditReport, console: Console | None = None) ->
     )
     if p.rationale:
         console.print(f"[dim]{p.rationale}[/dim]")
+    elevated = sum(f.risk_elevated for f in report.findings)
+    if elevated:
+        console.print(f"Risk interview applied: {elevated} dimensions elevated.")
     console.print()
 
     if p.capabilities:
@@ -81,8 +84,11 @@ def print_console_report(report: AuditReport, console: Console | None = None) ->
         table.add_column("Severity")
         table.add_column("Category")
         for f in weak + missing:
-            table.add_row(_STATUS_ICON[f.status], f.dimension_name, f.severity, f.category)
+            severity = f"{f.severity} ^" if f.risk_elevated else f.severity
+            table.add_row(_STATUS_ICON[f.status], f.dimension_name, severity, f.category)
         console.print(table)
+        if any(f.risk_elevated for f in weak + missing):
+            console.print("[dim]^ severity elevated by your risk interview answers[/dim]")
         console.print()
 
     color = {"high": "green", "medium": "yellow", "low": "red", "none": "red"}[report.overall_coverage]
@@ -103,6 +109,11 @@ def render_markdown(report: AuditReport) -> str:
         f"- Detected stack: {', '.join(s.split(':', 1)[1] for s in _detected_stack(report.signals)) or 'none'}",
         f"- Analysis source: {p.source} ({len(report.signals)} signals across {report.files_scanned} files)",
         *([f"- Analysis notes: {p.rationale}"] if p.rationale else []),
+        *(
+            [f"- Risk interview: {sum(f.risk_elevated for f in report.findings)} dimensions elevated"]
+            if any(f.risk_elevated for f in report.findings)
+            else []
+        ),
         f"- Eval files detected: {', '.join(f'`{f}`' for f in p.eval_files_detected) or 'none'}",
         "",
         "## Detected capabilities",
@@ -121,7 +132,8 @@ def render_markdown(report: AuditReport) -> str:
             continue
         lines += ["", f"## {title}", ""]
         for f in findings:
-            lines.append(f"### {f.dimension_name} ({f.severity}, {f.category})")
+            severity = f"{f.severity}, elevated by risk interview" if f.risk_elevated else f.severity
+            lines.append(f"### {f.dimension_name} ({severity}, {f.category})")
             lines.append("")
             if f.evidence:
                 lines.append(f"Evidence: {'; '.join(f.evidence)}")

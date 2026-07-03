@@ -59,6 +59,27 @@ class EvalDimension(BaseModel):
     recommendation: str = ""
 
 
+class RiskAnswer(BaseModel):
+    """One answered risk-interview question."""
+
+    question_id: str
+    question: str
+    choice: str
+    dimension_ids: list[str] = Field(default_factory=list)
+
+
+class RiskProfile(BaseModel):
+    """Output of `eval-doctor interview`, serialized to eval_doctor_risk.json.
+
+    Answers only ever elevate dimension severity - the interview never argues
+    a risk away.
+    """
+
+    repo_path: str
+    answers: list[RiskAnswer] = Field(default_factory=list)
+    elevated_dimensions: list[str] = Field(default_factory=list)
+
+
 class CoverageFinding(BaseModel):
     """Coverage verdict for one expected eval dimension."""
 
@@ -75,6 +96,8 @@ class CoverageFinding(BaseModel):
     # Set when an LLM judged this dimension from the eval file contents.
     rationale: str = ""
     judged_by: Literal["static", "llm"] = "static"
+    # True when the risk interview elevated this dimension's severity.
+    risk_elevated: bool = False
 
 
 class CoverageJudgment(BaseModel):

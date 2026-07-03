@@ -5,11 +5,19 @@ from __future__ import annotations
 import re
 
 from .capability_extractor import capability_tags, evidence_for_tags
-from .schemas import AuditReport, CapabilityProfile, CoverageFinding, CoverageJudgment, ScanResult
+from .schemas import (
+    AuditReport,
+    CapabilityProfile,
+    CoverageFinding,
+    CoverageJudgment,
+    RiskProfile,
+    ScanResult,
+)
 from .taxonomy import dimensions_for
 
 _SEVERITY_WEIGHT = {"low": 1, "medium": 2, "high": 3, "critical": 4}
 _STATUS_SCORE = {"covered": 1.0, "weak": 0.5, "missing": 0.0}
+_SEVERITY_BUMP = {"low": "medium", "medium": "high", "high": "critical", "critical": "critical"}
 
 # Tracing/observability tooling gives you the data to catch these regressions
 # even without explicit evals - worth partial credit, never full.
@@ -38,8 +46,11 @@ def _observed_keywords(
     return hits
 
 
-def analyze_coverage(scan: ScanResult, profile: CapabilityProfile) -> AuditReport:
+def analyze_coverage(
+    scan: ScanResult, profile: CapabilityProfile, risk: RiskProfile | None = None
+) -> AuditReport:
     tags = capability_tags(profile)
+    elevated_dims = set(risk.elevated_dimensions) if risk else set()
     # No detected AI system means nothing to audit - without this guard the
     # "any" dimensions would tell a plain arithmetic library to add
     # prompt-injection evals.
@@ -84,16 +95,18 @@ def analyze_coverage(scan: ScanResult, profile: CapabilityProfile) -> AuditRepor
                     related_code.append(line)
                 if len(related_code) >= _MAX_RELATED_CODE:
                     break
+        risk_elevated = dim.id in elevated_dims
         findings.append(
             CoverageFinding(
                 dimension_id=dim.id,
                 dimension_name=dim.name,
                 category=dim.category,
                 status=status,
-                severity=dim.severity_default,
+                severity=_SEVERITY_BUMP[dim.severity_default] if risk_elevated else dim.severity_default,
                 evidence=evidence,
                 recommendation=dim.recommendation,
                 related_code=related_code,
+                risk_elevated=risk_elevated,
             )
         )
 

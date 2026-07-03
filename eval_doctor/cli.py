@@ -10,11 +10,13 @@ from rich.console import Console
 from rich.table import Table
 
 from . import __version__
-from .capability_extractor import extract_static
+from .capability_extractor import capability_tags, evidence_for_tags, extract_static
 from .coverage_engine import analyze_coverage, apply_coverage_judgments
+from .interview import RISK_JSON, build_risk_profile, questions_for
 from .llm import get_default_provider
 from .report_generator import print_console_report, write_reports
 from .scanner import scan_repo
+from .schemas import RiskProfile
 from .taxonomy import TAXONOMY
 
 app = typer.Typer(
@@ -35,6 +37,11 @@ def audit(
         "--llm/--no-llm",
         help="Force LLM enrichment on/off. Default: use it when an API key is available.",
     ),
+    risk: Optional[Path] = typer.Option(
+        None,
+        "--risk",
+        help=f"Risk profile from `eval-doctor interview`. Default: {RISK_JSON} in --output-dir, if present.",
+    ),
     force: bool = typer.Option(False, "--force", help="Overwrite existing report files."),
 ):
     """Scan a repo and produce an eval coverage report."""
@@ -42,6 +49,18 @@ def audit(
         scan = scan_repo(repo, evals_path=evals)
     except FileNotFoundError as exc:
         console.print(f"[red]error:[/red] {exc}")
+        raise typer.Exit(code=1)
+
+    risk_path = risk if risk is not None else output_dir / RISK_JSON
+    risk_profile = None
+    if risk_path.exists():
+        try:
+            risk_profile = RiskProfile.model_validate_json(risk_path.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            console.print(f"[red]error:[/red] invalid risk profile {risk_path}: {exc}")
+            raise typer.Exit(code=1)
+    elif risk is not None:
+        console.print(f"[red]error:[/red] risk profile not found: {risk}")
         raise typer.Exit(code=1)
 
     profile = extract_static(scan)
@@ -69,7 +88,7 @@ def audit(
             "for deeper capability detection and eval-quality judgment.[/dim]"
         )
 
-    report = analyze_coverage(scan, profile)
+    report = analyze_coverage(scan, profile, risk=risk_profile)
 
     if not report.findings and not profile.system_type:
         console.print(
@@ -97,6 +116,70 @@ def audit(
         console.print(f"[red]error:[/red] {exc}")
         raise typer.Exit(code=1)
     console.print(f"Wrote {', '.join(str(p) for p in paths)}")
+
+
+@app.command()
+def interview(
+    repo: Path = typer.Option(Path("."), "--repo", help="Path to the repo the interview is about."),
+    output_dir: Path = typer.Option(Path("."), "--output-dir", help=f"Where to write {RISK_JSON}."),
+    force: bool = typer.Option(False, "--force", help="Overwrite an existing risk profile."),
+):
+    """Short risk interview based on what the scanner found; feeds `audit`."""
+    try:
+        scan = scan_repo(repo)
+    except FileNotFoundError as exc:
+        console.print(f"[red]error:[/red] {exc}")
+        raise typer.Exit(code=1)
+
+    profile = extract_static(scan)
+    tags = capability_tags(profile)
+    if not profile.system_type and not tags:
+        console.print(
+            f"No AI system detected in {scan.repo_path} "
+            f"({scan.files_scanned} files scanned) - nothing to interview."
+        )
+        raise typer.Exit()
+
+    risk_path = Path(output_dir) / RISK_JSON
+    if risk_path.exists() and not force:
+        console.print(f"[red]error:[/red] Refusing to overwrite {risk_path} (use --force).")
+        raise typer.Exit(code=1)
+
+    questions = questions_for(tags)
+    console.print("\n[bold]Eval Doctor Risk Interview[/bold]")
+    console.print(f"[dim]{scan.repo_path}[/dim]")
+    console.print(f"Detected system type: [bold]{' + '.join(profile.system_type)}[/bold]\n")
+
+    answered = []
+    for number, question in enumerate(questions, 1):
+        anchors = evidence_for_tags(scan.evidence, question.applies_when)
+        location = f" [dim]({anchors[0].path})[/dim]" if anchors else ""
+        console.print(f"[bold]\\[{number}/{len(questions)}][/bold] {question.context}{location}")
+        console.print(question.prompt)
+        for n, option in enumerate(question.options, 1):
+            console.print(f"  {n}. {option.label}")
+        while True:
+            choice = typer.prompt("Answer", type=int)
+            if 1 <= choice <= len(question.options):
+                break
+            console.print(f"Enter a number between 1 and {len(question.options)}.")
+        answered.append((question, choice - 1))
+        console.print()
+
+    risk = build_risk_profile(scan.repo_path, answered)
+    Path(output_dir).mkdir(parents=True, exist_ok=True)
+    risk_path.write_text(risk.model_dump_json(indent=2), encoding="utf-8")
+
+    names = {d.id: d.name for d in TAXONOMY}
+    if risk.elevated_dimensions:
+        elevated = ", ".join(names.get(d, d) for d in risk.elevated_dimensions)
+        console.print(f"Elevated severity for: [bold]{elevated}[/bold]")
+    else:
+        console.print("No dimensions elevated - default severities stand.")
+    console.print(
+        f"Wrote {risk_path}. Run [bold]eval-doctor audit --repo {repo}[/bold] "
+        "to see the re-prioritized report."
+    )
 
 
 @app.command("show-taxonomy")

@@ -8,9 +8,10 @@ CLI that scans an AI-system repo, infers capabilities, compares them against a b
 40-dimension eval taxonomy, and reports what the builder is **not** evaluating.
 "A linter for AI evals." Full product vision: `# Eval Doctor — Project Brief.md`.
 
-## Status: MVP complete; P0, P1, and actionable P2 fixes done (2026-07-02)
+## Status: MVP + risk interview (Phase 2); P0, P1, and actionable P2 fixes done (2026-07-02)
 
-`eval-doctor audit` and `eval-doctor show-taxonomy` work end-to-end. 54 tests, all green.
+`eval-doctor audit`, `eval-doctor interview`, and `eval-doctor show-taxonomy` work
+end-to-end. 63 tests, all green.
 Verified against three real repos (see Verification below). Local commits on the
 mono-repo `main`, intentionally **not pushed yet**.
 
@@ -37,9 +38,23 @@ cli.py (typer)
   scanner.py ──► capability_extractor.py ──► coverage_engine.py ──► report_generator.py
   (deterministic)  (static rules + optional     (expected vs          (rich console +
                     llm.py enrichment)           observed dims)        .md + .json)
-  taxonomy.py = the product intelligence (40 EvalDimension entries)
-  schemas.py  = pydantic models shared by all stages
+  taxonomy.py  = the product intelligence (40 EvalDimension entries)
+  interview.py = Phase 2 risk interview (deterministic question bank -> RiskProfile)
+  schemas.py   = pydantic models shared by all stages
 ```
+
+### Risk interview design (2026-07-02)
+
+Deterministic like the scanner: `QUESTION_BANK` in `interview.py` is keyed by
+capability tags (`questions_for`), so the same repo always gets the same questions
+and no API key is needed. Questions are anchored to the repo's own evidence paths
+("I noticed your agent calls tools. (app/agent.py)"). Answers map to dimension ids;
+`eval_doctor_risk.json` stores answers + `elevated_dimensions`. `audit` auto-loads
+it from `--output-dir` (or `--risk PATH`) and bumps those dimensions one severity
+level (`_SEVERITY_BUMP`, capped at critical), marking `risk_elevated` on findings
+("^" in console, "elevated by risk interview" in markdown). **Answers only ever
+raise severity** — the interview never argues a risk away, so it can't talk anyone
+out of safety evals. This closes the deferred "severity is static" P2 item.
 
 Outputs: console summary, `eval_doctor_report.md`, `eval_doctor_findings.json`
 (refuses to overwrite without `--force`).
@@ -205,8 +220,8 @@ already deferred it).
 
 ### Brief phases not yet built
 
-**Risk interview** (`interview`, Phase 2), **candidate eval generation** (`generate`,
-Phase 3), **coverage diff** (`diff`, Phase 4), CI/PR mode (Phase 5).
+**Candidate eval generation** (`generate`, Phase 3), **coverage diff** (`diff`,
+Phase 4), CI/PR mode (Phase 5). The risk interview (Phase 2) shipped 2026-07-02.
 
 ## Publish plan
 

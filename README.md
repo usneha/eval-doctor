@@ -46,8 +46,13 @@ eval-doctor audit --evals path/to/evals    # eval files living outside the repo
 eval-doctor audit --output-dir reports/    # where to write report files
 eval-doctor audit --no-llm                 # force pure static analysis
 eval-doctor audit --force                  # overwrite existing report files
+eval-doctor interview                      # short risk interview; audit picks up the answers
 eval-doctor show-taxonomy                  # print the built-in taxonomy
 ```
+
+### Risk interview
+
+Severity defaults are generic; your risks are not. `eval-doctor interview` asks a few multiple-choice questions keyed to what the scanner actually found in your repo — retrieval, web grounding, tool calling, SQL, memory — plus where the system will run, and writes `eval_doctor_risk.json`. The next `eval-doctor audit` picks it up automatically (or point at one with `--risk path/to/eval_doctor_risk.json`) and elevates the severity of the dimensions you said would hurt most, re-ordering the report. Answers only ever raise severity — the interview never argues a risk away.
 
 ## How it works
 
@@ -66,7 +71,7 @@ Repo Scanner ──► Capability Extractor ──► Coverage Engine ──► 
 
 Static analysis sees imports and patterns, not intent. With an API key set (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`) and the matching extra installed, Eval Doctor sends its collected evidence snippets (never your whole repo) to an LLM to correct and complete the capability profile — catching things like web-search-grounded generation that deserves faithfulness evals, hand-rolled RAG with no framework, and pruning false positives like an sqlite cache being flagged as a SQL agent. Without a key, everything still works; the report just notes it ran in static-only mode.
 
-Additional providers are welcome contributions: implement the single-method `LLMProvider` protocol in [`eval_doctor/llm.py`](eval_doctor/llm.py) — the two existing providers are ~30 lines each.
+Additional providers are welcome contributions: implement the two-method `LLMProvider` protocol in [`eval_doctor/llm.py`](eval_doctor/llm.py) — the existing providers are small, self-contained classes.
 
 ## Example
 
@@ -74,7 +79,6 @@ See [`examples/sample_report.md`](examples/sample_report.md) for the report prod
 
 ## Roadmap
 
-- **Risk interview** — adaptive questions about business risk, informed by what the scanner found
 - **Candidate eval generation** — generate golden eval cases for your missing dimensions
 - **Coverage diff** — `eval-doctor diff` to score an eval suite against recommended coverage
 - **CI / PR mode** — comment on PRs that add AI capabilities without corresponding evals
