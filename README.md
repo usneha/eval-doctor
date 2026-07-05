@@ -22,9 +22,11 @@ You are not testing:
 
 ```bash
 pip install eval-doctor               # static analysis, no API keys needed
-pip install "eval-doctor[anthropic]"  # + optional LLM-powered capability detection (Claude)
-pip install "eval-doctor[openai]"     # + optional LLM-powered capability detection (OpenAI)
+pip install "eval-doctor[anthropic]"  # + optional LLM-powered capability detection (Claude API)
+pip install "eval-doctor[openai]"     # + optional LLM-powered capability detection (OpenAI API)
 ```
+
+Already have [Claude Code](https://claude.com/claude-code) installed? No extra or API key needed — `eval-doctor audit --llm` uses your Claude subscription through the `claude` CLI.
 
 ## Usage
 
@@ -44,6 +46,7 @@ Options:
 eval-doctor audit --repo path/to/repo      # audit a different directory
 eval-doctor audit --evals path/to/evals    # eval files living outside the repo
 eval-doctor audit --output-dir reports/    # where to write report files
+eval-doctor audit --llm                    # force LLM enrichment (also enables the claude CLI path)
 eval-doctor audit --no-llm                 # force pure static analysis
 eval-doctor audit --force                  # overwrite existing report files
 eval-doctor interview                      # short risk interview; audit picks up the answers
@@ -69,7 +72,12 @@ Repo Scanner ──► Capability Extractor ──► Coverage Engine ──► 
 
 ### Optional LLM enhancement
 
-Static analysis sees imports and patterns, not intent. With an API key set (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`) and the matching extra installed, Eval Doctor sends its collected evidence snippets (never your whole repo) to an LLM to correct and complete the capability profile — catching things like web-search-grounded generation that deserves faithfulness evals, hand-rolled RAG with no framework, and pruning false positives like an sqlite cache being flagged as a SQL agent. Without a key, everything still works; the report just notes it ran in static-only mode.
+Static analysis sees imports and patterns, not intent. With an LLM available, Eval Doctor sends its collected evidence snippets (never your whole repo) to a model to correct and complete the capability profile — catching things like web-search-grounded generation that deserves faithfulness evals, hand-rolled RAG with no framework, and pruning false positives like an sqlite cache being flagged as a SQL agent. Two ways to enable it:
+
+- **API key** — set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` and install the matching extra. Used automatically when present.
+- **Claude subscription** — have [Claude Code](https://claude.com/claude-code) installed and signed in, then pass `--llm`. Eval Doctor shells out to `claude` on your machine; no API key or extra needed. This path is opt-in only — an installed CLI is never used unless you ask.
+
+Without either, everything still works; the report just notes it ran in static-only mode.
 
 Additional providers are welcome contributions: implement the two-method `LLMProvider` protocol in [`eval_doctor/llm.py`](eval_doctor/llm.py) — the existing providers are small, self-contained classes.
 
