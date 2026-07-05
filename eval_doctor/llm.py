@@ -9,7 +9,10 @@ into `get_default_provider`.
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
+import subprocess
 from typing import Protocol
 
 from .schemas import CapabilityProfile, CoverageFinding, CoverageJudgment, CoverageJudgments, Evidence
@@ -18,6 +21,7 @@ ANTHROPIC_MODEL = "claude-opus-4-8"
 OPENAI_MODEL = "gpt-4o-mini"
 MAX_EVIDENCE_ITEMS = 80
 MAX_EVAL_CONTENT_CHARS = 48_000
+CLAUDE_CLI_TIMEOUT_SECONDS = 600
 
 _SYSTEM_PROMPT = """You are Eval Doctor's capability analyst. You are given \
 evidence snippets extracted from an AI system's repository, plus a capability \
@@ -109,6 +113,18 @@ def _coverage_message(
     )
 
 
+def enrich_profile(
+    provider: LLMProvider, evidence: list[Evidence], static_profile: CapabilityProfile
+) -> CapabilityProfile:
+    """Run a provider's extraction and enforce the ground-truth clamps.
+
+    Clamping happens here, at the call site, not inside each provider - a
+    contributed provider that forgets a step cannot silently disable the
+    "scanner ground truth beats LLM claims" invariant.
+    """
+    return _finalize(provider.extract(evidence, static_profile), static_profile)
+
+
 def _finalize(profile: CapabilityProfile, static_profile: CapabilityProfile) -> CapabilityProfile:
     profile.source = "static+llm"
     # The scanner's eval-file detection is ground truth; don't let the
@@ -150,7 +166,7 @@ class AnthropicProvider:
             messages=[{"role": "user", "content": _evidence_message(evidence, static_profile)}],
             output_format=CapabilityProfile,
         )
-        return _finalize(response.parsed_output, static_profile)
+        return response.parsed_output
 
     def judge_coverage(
         self, eval_file_contents: dict[str, str], findings: list[CoverageFinding]
@@ -192,7 +208,7 @@ class OpenAIProvider:
         profile = completion.choices[0].message.parsed
         if profile is None:
             raise ValueError("model returned no parsed profile")
-        return _finalize(profile, static_profile)
+        return profile
 
     def judge_coverage(
         self, eval_file_contents: dict[str, str], findings: list[CoverageFinding]
@@ -211,15 +227,96 @@ class OpenAIProvider:
         return parsed.judgments
 
 
-def get_default_provider() -> LLMProvider | None:
-    """Return a provider if one is usable in this environment, else None."""
-    for env_var, provider_cls in (
-        ("ANTHROPIC_API_KEY", AnthropicProvider),
-        ("OPENAI_API_KEY", OpenAIProvider),
-    ):
-        if os.environ.get(env_var):
-            try:
-                return provider_cls()
-            except ImportError:
-                continue
+def _extract_json(text: str) -> str:
+    """Best-effort JSON object from CLI text output (tolerates prose/fences)."""
+    start = text.find("{")
+    end = text.rfind("}")
+    if start == -1 or end <= start:
+        raise ValueError(f"no JSON object in claude CLI output: {text[:120]!r}")
+    return text[start : end + 1]
+
+
+class ClaudeCodeProvider:
+    """Shells out to the user's installed `claude` CLI (Claude Code), so a
+    Claude subscription works with zero API keys.
+
+    Unlike the SDK providers there is no server-enforced structured output:
+    JSON is requested by prompt and validated with pydantic; any failure
+    raises, and the pipeline degrades to static analysis as with any provider.
+    """
+
+    name = "claude-code"
+
+    def __init__(self, executable: str = "claude", run=None):
+        self._executable = executable
+        self._run = run or subprocess.run
+
+    def _call(self, system: str, user: str, schema: dict) -> str:
+        prompt = (
+            f"{system}\n\n{user}\n\n"
+            "Respond with only a JSON object matching this JSON schema - "
+            "no prose, no code fences:\n" + json.dumps(schema)
+        )
+        result = self._run(
+            [self._executable, "-p", "--output-format", "json"],
+            input=prompt,
+            capture_output=True,
+            text=True,
+            timeout=CLAUDE_CLI_TIMEOUT_SECONDS,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"claude CLI exited {result.returncode}: {result.stderr.strip()[:200]}"
+            )
+        try:
+            # `--output-format json` wraps the reply in a result envelope.
+            text = json.loads(result.stdout).get("result", "")
+        except json.JSONDecodeError:
+            text = result.stdout
+        return _extract_json(text)
+
+    def extract(
+        self, evidence: list[Evidence], static_profile: CapabilityProfile
+    ) -> CapabilityProfile:
+        text = self._call(
+            _SYSTEM_PROMPT,
+            _evidence_message(evidence, static_profile),
+            CapabilityProfile.model_json_schema(),
+        )
+        return CapabilityProfile.model_validate_json(text)
+
+    def judge_coverage(
+        self, eval_file_contents: dict[str, str], findings: list[CoverageFinding]
+    ) -> list[CoverageJudgment]:
+        text = self._call(
+            _COVERAGE_SYSTEM_PROMPT,
+            _coverage_message(eval_file_contents, findings),
+            CoverageJudgments.model_json_schema(),
+        )
+        return CoverageJudgments.model_validate_json(text).judgments
+
+
+def get_default_provider(include_claude_cli: bool = False) -> LLMProvider | None:
+    """Return a provider if one is usable in this environment, else None.
+
+    Order: explicit Anthropic credentials (the SDK also honors
+    ANTHROPIC_AUTH_TOKEN, not just the API key), then OpenAI, then the local
+    `claude` CLI - a Claude subscription with no keys at all.
+
+    The claude CLI is only considered when explicitly allowed (the --llm
+    flag): setting an API key states intent to spend on LLM calls, but merely
+    having Claude Code installed does not.
+    """
+    if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"):
+        try:
+            return AnthropicProvider()
+        except ImportError:
+            pass
+    if os.environ.get("OPENAI_API_KEY"):
+        try:
+            return OpenAIProvider()
+        except ImportError:
+            pass
+    if include_claude_cli and shutil.which("claude"):
+        return ClaudeCodeProvider()
     return None

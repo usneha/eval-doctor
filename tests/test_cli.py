@@ -11,6 +11,7 @@ runner = CliRunner()
 
 def test_audit_static_only(tmp_path, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
     result = runner.invoke(
         app, ["audit", "--repo", str(FIXTURE), "--output-dir", str(tmp_path)]
     )
@@ -28,6 +29,7 @@ def test_audit_static_only(tmp_path, monkeypatch):
 
 def test_audit_refuses_overwrite_without_force(tmp_path, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
     args = ["audit", "--repo", str(FIXTURE), "--output-dir", str(tmp_path)]
     assert runner.invoke(app, args).exit_code == 0
     second = runner.invoke(app, args)
@@ -38,6 +40,10 @@ def test_audit_refuses_overwrite_without_force(tmp_path, monkeypatch):
 
 def test_audit_llm_flag_without_key_errors(tmp_path, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    # --llm may fall back to an installed claude CLI - hide it for this test.
+    monkeypatch.setattr("eval_doctor.llm.shutil.which", lambda _name: None)
     result = runner.invoke(
         app, ["audit", "--repo", str(FIXTURE), "--output-dir", str(tmp_path), "--llm"]
     )

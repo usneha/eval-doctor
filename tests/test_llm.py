@@ -1,6 +1,12 @@
+import json
 from unittest.mock import MagicMock
 
-from eval_doctor.llm import AnthropicProvider, get_default_provider
+from eval_doctor.llm import (
+    AnthropicProvider,
+    ClaudeCodeProvider,
+    enrich_profile,
+    get_default_provider,
+)
 from eval_doctor.schemas import CapabilityProfile, Evidence
 
 
@@ -29,7 +35,7 @@ def test_anthropic_provider_enriches_profile():
     provider = AnthropicProvider(client=client)
 
     evidence = [Evidence(path="app/retriever.py", kind="import", signal="vector_db:chroma")]
-    result = provider.extract(evidence, static)
+    result = enrich_profile(provider, evidence, static)
 
     assert result.source == "static+llm"
     assert "reranking" in result.capabilities
@@ -55,7 +61,7 @@ def test_openai_provider_enriches_profile():
     client.chat.completions.parse.return_value = completion
 
     provider = OpenAIProvider(client=client)
-    result = provider.extract([], static)
+    result = enrich_profile(provider, [], static)
 
     assert result.source == "static+llm"
     call = client.chat.completions.parse.call_args.kwargs
@@ -102,7 +108,7 @@ def test_finalize_strips_retrieval_claimed_from_web_search_alone():
         capabilities=["tool_calling", "web_grounding", "retrieval"],
         retrieval=True,
     )
-    result = AnthropicProvider(client=_mock_client(llm_profile)).extract([], static)
+    result = enrich_profile(AnthropicProvider(client=_mock_client(llm_profile)), [], static)
     assert not result.retrieval
     assert "rag" not in result.system_type
     assert "retrieval" not in result.capabilities
@@ -114,7 +120,7 @@ def test_finalize_keeps_retrieval_when_static_saw_corpus_signals():
     llm_profile = CapabilityProfile(
         system_type=["rag"], capabilities=["retrieval", "web_grounding"], retrieval=True
     )
-    result = AnthropicProvider(client=_mock_client(llm_profile)).extract([], static)
+    result = enrich_profile(AnthropicProvider(client=_mock_client(llm_profile)), [], static)
     assert result.retrieval
     assert "rag" in result.system_type
 
@@ -173,17 +179,116 @@ def test_openai_provider_judges_coverage():
     assert call["response_format"] is CoverageJudgments
 
 
-def test_default_provider_none_without_key(monkeypatch):
+def _clear_credentials(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+
+def test_default_provider_none_without_key(monkeypatch):
+    _clear_credentials(monkeypatch)
+    monkeypatch.setattr("eval_doctor.llm.shutil.which", lambda _name: None)
     assert get_default_provider() is None
+    assert get_default_provider(include_claude_cli=True) is None
 
 
 def test_default_provider_prefers_openai_when_only_openai_key(monkeypatch):
     import pytest
 
     pytest.importorskip("openai")
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    _clear_credentials(monkeypatch)
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     provider = get_default_provider()
     assert provider is not None and provider.name == "openai"
+
+
+def test_default_provider_accepts_anthropic_auth_token(monkeypatch):
+    import pytest
+
+    pytest.importorskip("anthropic")
+    _clear_credentials(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "oat-test")
+    provider = get_default_provider()
+    assert provider is not None and provider.name == "anthropic"
+
+
+def test_default_provider_falls_back_to_claude_cli_only_when_opted_in(monkeypatch):
+    _clear_credentials(monkeypatch)
+    monkeypatch.setattr("eval_doctor.llm.shutil.which", lambda _name: "/usr/local/bin/claude")
+    # A merely-installed claude CLI is not intent to spend subscription usage.
+    assert get_default_provider() is None
+    provider = get_default_provider(include_claude_cli=True)
+    assert provider is not None and provider.name == "claude-code"
+
+
+def _cli_run_stub(reply_text: str, calls: list, returncode: int = 0, stderr: str = ""):
+    """Fake subprocess.run returning a claude `--output-format json` envelope."""
+
+    def run(cmd, input, capture_output, text, timeout):
+        calls.append({"cmd": cmd, "input": input})
+        result = MagicMock()
+        result.returncode = returncode
+        result.stdout = json.dumps({"type": "result", "result": reply_text})
+        result.stderr = stderr
+        return result
+
+    return run
+
+
+def test_claude_code_provider_extracts_profile_from_cli_output():
+    profile = CapabilityProfile(system_type=["rag"], capabilities=["retrieval"], retrieval=True)
+    # The model was told not to fence its JSON, but tolerate it anyway.
+    calls: list = []
+    provider = ClaudeCodeProvider(
+        run=_cli_run_stub(f"```json\n{profile.model_dump_json()}\n```", calls)
+    )
+
+    static = CapabilityProfile()
+    evidence = [Evidence(path="app/retriever.py", kind="import", signal="vector_db:chroma")]
+    result = provider.extract(evidence, static)
+
+    assert result.retrieval and result.system_type == ["rag"]
+    assert calls[0]["cmd"][:2] == ["claude", "-p"]
+    # Prompt travels via stdin: evidence, system prompt, and schema all present.
+    assert "vector_db:chroma" in calls[0]["input"]
+    assert "capability analyst" in calls[0]["input"]
+    assert "JSON schema" in calls[0]["input"]
+
+
+def test_claude_code_provider_judges_coverage():
+    from eval_doctor.schemas import CoverageJudgment, CoverageJudgments
+
+    judgments = CoverageJudgments(
+        judgments=[CoverageJudgment(dimension_id="faithfulness", status="covered")]
+    )
+    calls: list = []
+    provider = ClaudeCodeProvider(run=_cli_run_stub(judgments.model_dump_json(), calls))
+
+    result = provider.judge_coverage(
+        {"evals/run.py": "evaluate(metrics=[faithfulness])"}, [_finding("faithfulness")]
+    )
+
+    assert result[0].dimension_id == "faithfulness" and result[0].status == "covered"
+    assert "evaluate(metrics=[faithfulness])" in calls[0]["input"]
+    # The judge never sees the static verdict, regardless of provider.
+    assert "static verdict" not in calls[0]["input"]
+
+
+def test_claude_code_provider_raises_on_cli_failure():
+    import pytest
+
+    calls: list = []
+    provider = ClaudeCodeProvider(
+        run=_cli_run_stub("", calls, returncode=1, stderr="not logged in")
+    )
+    with pytest.raises(RuntimeError, match="not logged in"):
+        provider.extract([], CapabilityProfile())
+
+
+def test_claude_code_provider_raises_on_non_json_reply():
+    import pytest
+
+    calls: list = []
+    provider = ClaudeCodeProvider(run=_cli_run_stub("Sorry, I cannot help with that.", calls))
+    with pytest.raises(ValueError, match="no JSON object"):
+        provider.extract([], CapabilityProfile())

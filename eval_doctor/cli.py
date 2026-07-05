@@ -13,7 +13,7 @@ from . import __version__
 from .capability_extractor import capability_tags, evidence_for_tags, extract_static
 from .coverage_engine import analyze_coverage, apply_coverage_judgments
 from .interview import RISK_JSON, build_risk_profile, questions_for
-from .llm import get_default_provider
+from .llm import enrich_profile, get_default_provider
 from .report_generator import print_console_report, write_reports
 from .scanner import scan_repo
 from .schemas import RiskProfile
@@ -67,25 +67,28 @@ def audit(
 
     provider = None
     if llm is not False:
-        provider = get_default_provider()
+        # The claude CLI (subscription, no keys) is opt-in via --llm only.
+        provider = get_default_provider(include_claude_cli=llm is True)
         if llm is True and provider is None:
             console.print(
                 "[red]error:[/red] --llm requested but no provider is available. "
-                "Set ANTHROPIC_API_KEY or OPENAI_API_KEY and install "
-                "eval-doctor\\[anthropic] or eval-doctor\\[openai]."
+                "Set ANTHROPIC_API_KEY or OPENAI_API_KEY (and install "
+                "eval-doctor\\[anthropic] or eval-doctor\\[openai]), or install "
+                "Claude Code so the `claude` CLI can be used."
             )
             raise typer.Exit(code=1)
     if provider is not None:
         try:
             with console.status(f"Enriching capability profile via {provider.name}..."):
-                profile = provider.extract(scan.evidence, profile)
+                profile = enrich_profile(provider, scan.evidence, profile)
         except Exception as exc:  # degrade, don't crash the audit
             console.print(f"[yellow]warning:[/yellow] LLM enrichment failed ({exc}); using static analysis only.")
     elif llm is None:
         console.print(
             "[dim]Static analysis only - set ANTHROPIC_API_KEY or OPENAI_API_KEY "
-            "(and pip install 'eval-doctor\\[anthropic]' or 'eval-doctor\\[openai]') "
-            "for deeper capability detection and eval-quality judgment.[/dim]"
+            "(and pip install 'eval-doctor\\[anthropic]' or 'eval-doctor\\[openai]'), "
+            "or pass --llm to use an installed Claude Code (`claude` CLI), for "
+            "deeper capability detection and eval-quality judgment.[/dim]"
         )
 
     report = analyze_coverage(scan, profile, risk=risk_profile)
