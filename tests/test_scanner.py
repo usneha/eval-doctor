@@ -177,6 +177,64 @@ def test_data_dir_files_do_not_feed_signals(tmp_path):
     assert "unknown_import" not in result.signals
 
 
+def test_pyproject_deps_fully_parsed(tmp_path):
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\n'
+        'dependencies = ["langchain>=0.2", "some-novel-framework[extra]>=1.0"]\n'
+        '[project.optional-dependencies]\n'
+        'dev = ["chromadb"]\n'
+    )
+    result = scan_repo(tmp_path)
+    assert "framework:langchain" in result.signals
+    assert "vector_db:chroma" in result.signals  # optional-dependencies count
+    unknown = {e.snippet for e in result.evidence if e.signal == "unknown_import"}
+    assert "dependency: some-novel-framework[extra]>=1.0" in unknown
+
+
+def test_pyproject_poetry_deps_parsed(tmp_path):
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.poetry.dependencies]\n'
+        'python = "^3.10"\n'
+        'chromadb = "^0.5"\n'
+        'novel-lib = "^1.0"\n'
+    )
+    result = scan_repo(tmp_path)
+    assert "vector_db:chroma" in result.signals
+    unknown = {e.snippet for e in result.evidence if e.signal == "unknown_import"}
+    assert "dependency: novel-lib" in unknown
+    assert not any("python" in s for s in unknown)  # interpreter pin, not a dep
+
+
+def test_package_json_deps_fully_parsed(tmp_path):
+    (tmp_path / "package.json").write_text(
+        '{"dependencies": {"@langchain/core": "^0.3", "left-pad": "^1.0"},'
+        ' "devDependencies": {"braintrust": "^0.0.1"}}'
+    )
+    result = scan_repo(tmp_path)
+    assert "framework:langchain" in result.signals  # @langchain/core via prefix rule
+    assert "eval_framework:braintrust" in result.signals  # devDependencies count
+    unknown = {e.snippet for e in result.evidence if e.signal == "unknown_import"}
+    assert "dependency: left-pad" in unknown
+
+
+def test_lock_files_stay_known_table_only(tmp_path):
+    # Parsing lock files would flood unknown_import with transitive deps.
+    (tmp_path / "package-lock.json").write_text(
+        '{"packages": {"node_modules/chromadb": {}, "node_modules/left-pad": {}},'
+        ' "dependencies": {"chromadb": {}, "left-pad": {}}}'
+    )
+    result = scan_repo(tmp_path)
+    assert "vector_db:chroma" in result.signals
+    assert "unknown_import" not in result.signals
+
+
+def test_malformed_pyproject_falls_back_to_known_tables(tmp_path):
+    (tmp_path / "pyproject.toml").write_text('dependencies = ["chromadb" broken toml\n')
+    result = scan_repo(tmp_path)
+    assert "vector_db:chroma" in result.signals
+    assert "unknown_import" not in result.signals
+
+
 def test_eval_files_still_detected_under_data(tmp_path):
     golden = tmp_path / "data" / "evals"
     golden.mkdir(parents=True)

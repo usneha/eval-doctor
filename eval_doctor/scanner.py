@@ -14,6 +14,11 @@ import sys
 from pathlib import Path
 from typing import Literal
 
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10: tomli is a declared dependency
+    import tomli as tomllib
+
 from .schemas import Evidence, ScanResult
 
 SKIP_DIRS = {
@@ -138,6 +143,10 @@ REQUIREMENT_LINE_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 # arbitrary config/data files produced false capabilities: ai-learning-coach
 # stores learner-evidence JSON records containing "chromadb"/"langchain"
 # strings that describe *assessed* repos, not this repo's stack.
+# pyproject.toml and package.json get full dependency parsing (unknown deps
+# feed unknown_import evidence, like requirements*.txt); the rest are checked
+# against the known tables only - lock files would flood unknown_import with
+# transitive deps that don't state intent.
 MANIFEST_FILENAMES = {
     "pyproject.toml", "package.json", "package-lock.json", "setup.cfg",
     "environment.yml", "environment.yaml",
@@ -221,6 +230,36 @@ def _notebook_source(raw: str) -> str:
         return "\n".join(sources)
     except (json.JSONDecodeError, TypeError, KeyError):
         return raw
+
+
+def _pyproject_deps(content: str) -> list[str] | None:
+    """Dependency specifier strings from a pyproject.toml (PEP 621 and poetry
+    tables), or None if it doesn't parse - the caller falls back to the
+    known-table substring check."""
+    try:
+        data = tomllib.loads(content)
+        project = data.get("project", {})
+        specs = list(project.get("dependencies", []))
+        for extra in project.get("optional-dependencies", {}).values():
+            specs.extend(extra)
+        poetry = data.get("tool", {}).get("poetry", {})
+        tables = [poetry.get("dependencies", {}), poetry.get("dev-dependencies", {})]
+        tables.extend(g.get("dependencies", {}) for g in poetry.get("group", {}).values())
+        for table in tables:
+            specs.extend(name for name in table if name.lower() != "python")
+    except (tomllib.TOMLDecodeError, TypeError, AttributeError):
+        return None
+    return [s for s in specs if isinstance(s, str)]
+
+
+def _package_json_deps(content: str) -> list[str] | None:
+    """Dependency names from a package.json, or None if it doesn't parse."""
+    try:
+        data = json.loads(content)
+        deps = list(data.get("dependencies", {})) + list(data.get("devDependencies", {}))
+    except (json.JSONDecodeError, TypeError, AttributeError):
+        return None
+    return [d for d in deps if isinstance(d, str)]
 
 
 def _is_eval_file(rel_path: str, content: str) -> bool:
@@ -317,10 +356,31 @@ def scan_repo(repo_path: str | Path, evals_path: str | Path | None = None) -> Sc
             if sql_match:
                 add_evidence("sql_query_text", rel, "pattern", _snippet(content, sql_match.start()))
         elif path.name.lower() in MANIFEST_FILENAMES:
-            for dep, signal in IMPORT_SIGNALS.items():
-                needle = dep.replace("_", "-")
-                if f'"{needle}"' in lower or f"'{needle}'" in lower or f'"{dep}"' in lower:
-                    add_evidence(signal, rel, "pattern", f"dependency: {dep}")
+            name = path.name.lower()
+            if name == "pyproject.toml":
+                deps = _pyproject_deps(content)
+            elif name == "package.json":
+                deps = _package_json_deps(content)
+            else:
+                deps = None
+            if deps is None:
+                for dep, signal in IMPORT_SIGNALS.items():
+                    needle = dep.replace("_", "-")
+                    if f'"{needle}"' in lower or f"'{needle}'" in lower or f'"{dep}"' in lower:
+                        add_evidence(signal, rel, "pattern", f"dependency: {dep}")
+            else:
+                for raw in deps:
+                    # npm scopes normalize into the prefix rule:
+                    # @langchain/core -> langchain_core -> framework:langchain
+                    match = REQUIREMENT_LINE_RE.match(raw.lstrip("@").replace("/", "-"))
+                    if not match:
+                        continue
+                    dep = match.group(1).replace("-", "_").replace(".", "_")
+                    signal = _import_signal(dep)
+                    if signal:
+                        add_evidence(signal, rel, "pattern", f"dependency: {raw}")
+                    else:
+                        note_unknown(dep, rel, f"dependency: {raw}")
         elif REQUIREMENTS_FILE_RE.match(path.name.lower()):
             for line in lower.splitlines():
                 match = REQUIREMENT_LINE_RE.match(line)

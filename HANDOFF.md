@@ -11,12 +11,13 @@ CLI that scans an AI-system repo, infers capabilities, compares them against a b
 ## Status
 
 `eval-doctor audit`, `eval-doctor interview`, and `eval-doctor show-taxonomy` work
-end-to-end. **73 tests, all green.** Eight local commits on the
+end-to-end. **78 tests, all green.** Nine local commits on the
 mono-repo `main`, intentionally **not pushed** (launch plan is a standalone repo, see
 Publish plan):
 
 ```
-(HEAD)  scanner false-positive fixes: prose, manifests-only deps, data dirs
+(HEAD)  full unknown-dep parsing for pyproject.toml + package.json
+20b9b94 scanner false-positive fixes: prose, manifests-only deps, data dirs
 196ddf5 README documents the claude CLI subscription path
 521781c ClaudeCode subscription provider, clamps via enrich_profile
 e737292 risk interview (Phase 2)
@@ -101,8 +102,12 @@ Audit auto-loads `eval_doctor_risk.json` from `--output-dir` (or `--risk PATH`).
   legitimately live under data/). Unmatched third-party imports/deps become
   generic `unknown_import` evidence (stdlib + repo-local excluded, max 30, appended
   after matched evidence) so frameworks missing from the tables stay visible to the
-  LLM path. Known gap: pyproject/package.json deps are only checked against known
-  tables; only requirements*.txt gets full unknown-dep parsing.
+  LLM path. Full unknown-dep parsing covers requirements*.txt, pyproject.toml
+  (PEP 621 + poetry tables, via tomllib/tomli), and package.json (deps +
+  devDependencies; npm scopes normalize into the prefix rule, so `@langchain/core`
+  → framework:langchain). Lock files / setup.cfg / environment.yml stay
+  known-table-only — parsing lock files would flood unknown_import with transitive
+  deps. Malformed manifests fall back to the known-table substring check.
 - **`web_search` vs retrieval**: duckduckgo/tavily/serpapi/etc. imports and class-name
   patterns map to a `web_grounding` capability. 7 grounding dims (faithfulness,
   citations, empty results, stale, conflicting, completeness, overflow) apply to it;
@@ -195,13 +200,14 @@ bash -c 'set -a; source .env; set +a; .venv/bin/eval-doctor audit --repo <path> 
   where current behavior was *correct* (course-rag), and word-boundary matching would
   regress it; don't fix blindly.
 - **Judge leniency** (example above) — tune the judge prompt's "covered" bar.
+- ~~Manifest parsing gap~~ — closed 2026-07-09: pyproject/package.json now get full
+  unknown-dep parsing (see Detection heuristics).
 - **String literals in code feed pattern signals**: ai-learning-coach still profiles
   as `rag` because its *own source* contains taxonomy strings — `"rag.embeddings"` /
   `"rag.reranking"` in `assessor.py` and tests, `"vector_store", "chroma_db"` in its
   scanner. A real counterexample, but the clean fix is string-literal awareness
   (AST territory, deliberately deferred) or the ≥2-independent-signals idea above;
   note its embedding/reranking each have ≥3 hits, so a naive threshold won't clear it.
-- **Manifest parsing gap**: unknown-dep detection only covers requirements*.txt.
 - **Seed-list follow-ups** (from the design discussion — keep this rationale):
   hand-maintained signal tables are the right *floor*, not a smell (every successful
   linter is a maintained rule list; tables buy determinism, zero cost, privacy; churn
