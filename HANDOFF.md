@@ -1,6 +1,6 @@
 # Eval Doctor — Handoff
 
-_Last updated: 2026-07-05 (end of session)_
+_Last updated: 2026-07-09 (end of session)_
 
 ## What this is
 
@@ -11,12 +11,14 @@ CLI that scans an AI-system repo, infers capabilities, compares them against a b
 ## Status
 
 `eval-doctor audit`, `eval-doctor interview`, and `eval-doctor show-taxonomy` work
-end-to-end. **69 tests, all green.** Six local commits on the
+end-to-end. **73 tests, all green.** Eight local commits on the
 mono-repo `main`, intentionally **not pushed** (launch plan is a standalone repo, see
 Publish plan):
 
 ```
-(HEAD)  ClaudeCode subscription provider, clamps via enrich_profile
+(HEAD)  scanner false-positive fixes: prose, manifests-only deps, data dirs
+196ddf5 README documents the claude CLI subscription path
+521781c ClaudeCode subscription provider, clamps via enrich_profile
 e737292 risk interview (Phase 2)
 4fcfff8 web_grounding capability, notebook parsing, profile rationale   (P2)
 04bfb22 no-AI-repo guard, honest analysis reporting, OSS launch files   (P1)
@@ -88,8 +90,15 @@ Audit auto-loads `eval_doctor_risk.json` from `--output-dir` (or `--risk PATH`).
 ## Detection heuristics worth knowing before changing anything
 
 - **Signals** (`scanner.py`): imports (prefix-aware, so `langchain_core` → langchain),
-  code patterns, dependency names in config files and line-parsed `requirements*.txt`,
-  filenames. Evidence capped at 5 per signal. Unmatched third-party imports/deps become
+  code patterns, dependency names in manifests and line-parsed `requirements*.txt`,
+  filenames. Evidence capped at 5 per signal. Three exclusions, all driven by
+  ai-learning-coach false positives (it read as rag + tool_calling from files that
+  *describe* other repos' capabilities): (1) prose files (`.md`/`.txt`) never feed
+  pattern signals; (2) dependency names only count in `MANIFEST_FILENAMES`
+  (pyproject/package.json/etc.), not arbitrary config/JSON — its learner-evidence
+  records quote "chromadb"/"langchain"; (3) files under `data/`/`datasets/` dirs feed
+  no signals at all, though eval-file classification still applies (golden datasets
+  legitimately live under data/). Unmatched third-party imports/deps become
   generic `unknown_import` evidence (stdlib + repo-local excluded, max 30, appended
   after matched evidence) so frameworks missing from the tables stay visible to the
   LLM path. Known gap: pyproject/package.json deps are only checked against known
@@ -174,7 +183,7 @@ bash -c 'set -a; source .env; set +a; .venv/bin/eval-doctor audit --repo <path> 
 | Repo | Detection (static) | Notable |
 |---|---|---|
 | `tests/fixtures/sample_rag_agent` | rag + tool_calling_agent | source of `examples/sample_report.md`; interview e2e verified here |
-| `../ai-learning-coach` | rag + tool_calling + memory | drove the SQL prose fix and the judge-anchoring discovery; memory dims weak not missing |
+| `../ai-learning-coach` | rag (residual, see Open items) | drove the SQL prose fix, the judge-anchoring discovery, and the prose/manifest/data-dir exclusions (which removed its false tool_calling + memory) |
 | `../market-research-agent` | tool_calling_agent + web_grounding | drove the web_grounding split and the `_finalize` clamp; faithfulness now a static-mode finding |
 | `../course-rag` | rag, eval-heavy (ragas) | drove underscore-normalization, repeated-metric, output-artifact fixes; judge rationales verified here |
 
@@ -186,6 +195,12 @@ bash -c 'set -a; source .env; set +a; .venv/bin/eval-doctor audit --repo <path> 
   where current behavior was *correct* (course-rag), and word-boundary matching would
   regress it; don't fix blindly.
 - **Judge leniency** (example above) — tune the judge prompt's "covered" bar.
+- **String literals in code feed pattern signals**: ai-learning-coach still profiles
+  as `rag` because its *own source* contains taxonomy strings — `"rag.embeddings"` /
+  `"rag.reranking"` in `assessor.py` and tests, `"vector_store", "chroma_db"` in its
+  scanner. A real counterexample, but the clean fix is string-literal awareness
+  (AST territory, deliberately deferred) or the ≥2-independent-signals idea above;
+  note its embedding/reranking each have ≥3 hits, so a naive threshold won't clear it.
 - **Manifest parsing gap**: unknown-dep detection only covers requirements*.txt.
 - **Seed-list follow-ups** (from the design discussion — keep this rationale):
   hand-maintained signal tables are the right *floor*, not a smell (every successful

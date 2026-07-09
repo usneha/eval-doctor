@@ -138,6 +138,53 @@ def test_sql_text_detected_in_code():
     assert "SELECT" in ev.snippet
 
 
+def test_prose_docs_do_not_feed_pattern_signals(tmp_path):
+    # ai-learning-coach counterexample: ARCHITECTURE.md and competency-model
+    # docs describe capabilities of *other* repos, statically reading as a
+    # rag + tool_calling stack.
+    (tmp_path / "ARCHITECTURE.md").write_text(
+        'Tools use "input_schema" and tools=[...]; retrieval uses a retriever and a rerank step.'
+    )
+    (tmp_path / "app.py").write_text("retriever = index.as_retriever()\n")
+    result = scan_repo(tmp_path)
+    assert "retrieval" in result.signals
+    assert {e.path for e in result.evidence if e.signal == "retrieval"} == {"app.py"}
+    assert "tool_calling" not in result.signals
+    assert "reranking" not in result.signals
+
+
+def test_dependency_names_only_count_in_manifests(tmp_path):
+    # ai-learning-coach counterexample: learner-evidence JSON records quote
+    # "chromadb"/"langchain" while describing assessed repos.
+    (tmp_path / "record.json").write_text('{"deps": ["chromadb", "langchain"]}')
+    assert "vector_db:chroma" not in scan_repo(tmp_path).signals
+    (tmp_path / "package.json").write_text('{"dependencies": {"langchain": "^0.2"}}')
+    result = scan_repo(tmp_path)
+    assert "framework:langchain" in result.signals
+    assert "vector_db:chroma" not in result.signals  # still only in record.json
+
+
+def test_data_dir_files_do_not_feed_signals(tmp_path):
+    learners = tmp_path / "data" / "learners"
+    learners.mkdir(parents=True)
+    (learners / "evidence.json").write_text(
+        '{"snippet": "import chromadb", "note": "wires the vector_store into a retriever"}'
+    )
+    (learners / "dump.py").write_text("import chromadb\nretriever = x.as_retriever()\n")
+    result = scan_repo(tmp_path)
+    assert "vector_db:chroma" not in result.signals
+    assert "retrieval" not in result.signals
+    assert "unknown_import" not in result.signals
+
+
+def test_eval_files_still_detected_under_data(tmp_path):
+    golden = tmp_path / "data" / "evals"
+    golden.mkdir(parents=True)
+    (golden / "golden_eval.json").write_text('[{"input": "q", "expected": "a"}]')
+    result = scan_repo(tmp_path)
+    assert "data/evals/golden_eval.json" in result.eval_files
+
+
 def test_missing_repo_raises():
     import pytest
 

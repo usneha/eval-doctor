@@ -24,7 +24,12 @@ SKIP_DIRS = {
 
 CODE_EXTENSIONS = {".py", ".ts", ".tsx", ".js", ".jsx", ".ipynb"}
 CONFIG_EXTENSIONS = {".yaml", ".yml", ".json", ".toml", ".cfg", ".ini"}
-TEXT_EXTENSIONS = CODE_EXTENSIONS | CONFIG_EXTENSIONS | {".md", ".txt", ".jinja", ".jinja2", ".prompt"}
+# Prose describes capabilities, it doesn't implement them: pattern matches in
+# docs produced a false rag/tool_calling profile (ai-learning-coach's
+# ARCHITECTURE.md and competency-model docs describe capabilities of *other*
+# repos). Same principle as the SQL code-files-only rule.
+PROSE_EXTENSIONS = {".md", ".txt"}
+TEXT_EXTENSIONS = CODE_EXTENSIONS | CONFIG_EXTENSIONS | PROSE_EXTENSIONS | {".jinja", ".jinja2", ".prompt"}
 
 MAX_FILE_BYTES = 512_000
 MAX_SNIPPET_CHARS = 240
@@ -129,6 +134,15 @@ PATTERN_SIGNALS: dict[str, str] = {
 REQUIREMENTS_FILE_RE = re.compile(r"^requirements[-\w.]*\.txt$")
 REQUIREMENT_LINE_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 
+# Dependency names only count in dependency manifests. Matching them in
+# arbitrary config/data files produced false capabilities: ai-learning-coach
+# stores learner-evidence JSON records containing "chromadb"/"langchain"
+# strings that describe *assessed* repos, not this repo's stack.
+MANIFEST_FILENAMES = {
+    "pyproject.toml", "package.json", "package-lock.json", "setup.cfg",
+    "environment.yml", "environment.yaml",
+}
+
 # SQL query text: uppercase SELECT...FROM on one line, only in code files.
 # Lowercase/prose matches ("select resources from those results" in docs,
 # "must select from the planner's set" in a test string) and rule/data files
@@ -140,6 +154,12 @@ EVAL_DIR_NAMES = {"evals", "eval", "evaluations", "evaluation"}
 # Generated artifacts, not eval definitions - keyword-matching model output
 # text inside result dumps produces false coverage.
 OUTPUT_DIR_NAMES = {"output", "outputs", "results", "artifacts", "runs", "logs"}
+# Files under data directories are inputs/records, not implementation - they
+# never feed capability signals (eval-file detection still applies: golden
+# datasets legitimately live under data/). Counterexample: ai-learning-coach's
+# data/ holds taxonomy YAML full of signal-pattern strings and JSON records of
+# *assessed* repos, which read statically as a rag + tool_calling stack.
+DATA_DIR_NAMES = {"data", "datasets"}
 TEST_FILE_RE = re.compile(r"(^test_.*|.*_test)\.(py|ts|js)$")
 IMPORT_RE = re.compile(r"^\s*(?:from|import)\s+([A-Za-z_][A-Za-z0-9_]*)", re.MULTILINE)
 
@@ -279,8 +299,14 @@ def scan_repo(repo_path: str | Path, evals_path: str | Path | None = None) -> Sc
         except ValueError:
             rel = str(path)
         lower = content.lower()
+        # Data-dir files are records/inputs, never implementation: skip all
+        # signal extraction, but still classify eval files below (golden
+        # datasets legitimately live under data/).
+        in_data_dir = any(p.lower() in DATA_DIR_NAMES for p in Path(rel).parts[:-1])
 
-        if path.suffix in CODE_EXTENSIONS:
+        if in_data_dir:
+            pass
+        elif path.suffix in CODE_EXTENSIONS:
             for module in IMPORT_RE.findall(content):
                 signal = _import_signal(module.lower())
                 if signal:
@@ -290,7 +316,7 @@ def scan_repo(repo_path: str | Path, evals_path: str | Path | None = None) -> Sc
             sql_match = SQL_QUERY_RE.search(content)
             if sql_match:
                 add_evidence("sql_query_text", rel, "pattern", _snippet(content, sql_match.start()))
-        elif path.suffix in CONFIG_EXTENSIONS:
+        elif path.name.lower() in MANIFEST_FILENAMES:
             for dep, signal in IMPORT_SIGNALS.items():
                 needle = dep.replace("_", "-")
                 if f'"{needle}"' in lower or f"'{needle}'" in lower or f'"{dep}"' in lower:
@@ -307,10 +333,11 @@ def scan_repo(repo_path: str | Path, evals_path: str | Path | None = None) -> Sc
                 else:
                     note_unknown(dep, rel, f"dependency: {match.group(1)}")
 
-        for needle, signal in PATTERN_SIGNALS.items():
-            idx = lower.find(needle)
-            if idx != -1:
-                add_evidence(signal, rel, "pattern", _snippet(content, idx))
+        if not in_data_dir and path.suffix not in PROSE_EXTENSIONS:
+            for needle, signal in PATTERN_SIGNALS.items():
+                idx = lower.find(needle)
+                if idx != -1:
+                    add_evidence(signal, rel, "pattern", _snippet(content, idx))
 
         if _is_eval_file(rel, content):
             result.eval_files.append(rel)
