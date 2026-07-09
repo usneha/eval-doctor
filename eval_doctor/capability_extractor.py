@@ -39,10 +39,17 @@ def extract_static(scan: ScanResult) -> CapabilityProfile:
     profile = CapabilityProfile(source="static")
 
     profile.retrieval = bool(_RETRIEVAL_SIGNALS & set(signals)) or _has_prefix(signals, "vector_db:")
-    profile.sql = "sql" in signals
     profile.browser = "browser" in signals
     profile.memory = "memory" in signals
-    tool_calling = bool(_TOOL_SIGNALS & set(signals))
+    # Only real tool-wiring patterns (@tool, tools=[, input_schema, ...) make a
+    # tool_calling agent. http_tool alone is not enough: shikhu's requests.post
+    # calls its LLM provider (the model call itself, not a tool the model
+    # invokes), yet it profiled as a tool_calling_agent with 9 tool dims.
+    tool_calling = "tool_calling" in signals
+    # SQL counts as a capability only when it can be model-facing (wired as a
+    # tool). Standalone sqlite/SQL is app storage: shikhu's coverage.db got 8
+    # SQL-agent dims (4 critical) that hijacked the top recommendation.
+    profile.sql = "sql" in signals and tool_calling
 
     if profile.retrieval:
         profile.capabilities.append("retrieval")
@@ -55,22 +62,19 @@ def extract_static(scan: ScanResult) -> CapabilityProfile:
         profile.system_type.append("tool_calling_agent")
     if profile.sql:
         profile.capabilities.append("sql")
-        if tool_calling:
-            profile.tools.append("sql_tool")
+        profile.tools.append("sql_tool")
     if profile.browser:
         profile.capabilities.append("browser")
         profile.tools.append("browser_tool")
     if "web_search" in signals:
         profile.capabilities.append("web_grounding")
         profile.tools.append("web_search_tool")
-    if "http_tool" in signals:
+    if tool_calling and "http_tool" in signals:
         profile.tools.append("http_tool")
     if profile.memory:
         profile.capabilities.append("memory")
     if "prompt_template" in signals:
         profile.capabilities.append("prompting")
-    if "sql" in signals and not tool_calling and not profile.retrieval:
-        profile.system_type.append("sql_agent")
     if not profile.system_type and (_has_prefix(signals, "sdk:") or _has_prefix(signals, "framework:")):
         profile.system_type.append("llm_pipeline")
 

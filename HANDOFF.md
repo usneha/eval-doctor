@@ -11,12 +11,13 @@ CLI that scans an AI-system repo, infers capabilities, compares them against a b
 ## Status
 
 `eval-doctor audit`, `eval-doctor interview`, and `eval-doctor show-taxonomy` work
-end-to-end. **78 tests, all green.** Nine local commits on the
+end-to-end. **82 tests, all green.** Ten local commits on the
 mono-repo `main`, intentionally **not pushed** (launch plan is a standalone repo, see
 Publish plan):
 
 ```
-(HEAD)  full unknown-dep parsing for pyproject.toml + package.json
+(HEAD)  capability gating (shikhu counterexample) + mcp/fastmcp table entries
+2b51d30 full unknown-dep parsing for pyproject.toml + package.json
 20b9b94 scanner false-positive fixes: prose, manifests-only deps, data dirs
 196ddf5 README documents the claude CLI subscription path
 521781c ClaudeCode subscription provider, clamps via enrich_profile
@@ -108,6 +109,18 @@ Audit auto-loads `eval_doctor_risk.json` from `--output-dir` (or `--risk PATH`).
   → framework:langchain). Lock files / setup.cfg / environment.yml stay
   known-table-only — parsing lock files would flood unknown_import with transitive
   deps. Malformed manifests fall back to the known-table substring check.
+- **Capability gating** (`capability_extractor.py`, driven by shikhu — a quiz CLI
+  that profiled as a tool_calling_agent + SQL agent with 17 misapplied dims): only
+  real tool-wiring patterns (`@tool`, `tools=[`, `bind_tools`, ...) make
+  `tool_calling`; `http_tool` alone never does (requests.post is usually the app
+  calling its LLM provider or an ordinary API — the model call itself, not a tool
+  the model invokes). `sql` signals become a sql capability only when tool_calling
+  is real (wired as a tool); standalone sqlite/SQL is app storage. The standalone
+  `sql_agent` system type inference is gone for the same reason. LLM-SDK/framework
+  signals with no other system type fall back to `llm_pipeline`, so such repos get
+  the General-risk dims instead of "nothing to audit". `mcp`/`fastmcp` map to
+  `framework:mcp` (stack visibility only, no capability leap — an MCP *server*
+  repo doesn't do agent-side tool selection).
 - **`web_search` vs retrieval**: duckduckgo/tavily/serpapi/etc. imports and class-name
   patterns map to a `web_grounding` capability. 7 grounding dims (faithfulness,
   citations, empty results, stale, conflicting, completeness, overflow) apply to it;
@@ -189,16 +202,19 @@ bash -c 'set -a; source .env; set +a; .venv/bin/eval-doctor audit --repo <path> 
 |---|---|---|
 | `tests/fixtures/sample_rag_agent` | rag + tool_calling_agent | source of `examples/sample_report.md`; interview e2e verified here |
 | `../ai-learning-coach` | rag (residual, see Open items) | drove the SQL prose fix, the judge-anchoring discovery, and the prose/manifest/data-dir exclusions (which removed its false tool_calling + memory) |
-| `../market-research-agent` | tool_calling_agent + web_grounding | drove the web_grounding split and the `_finalize` clamp; faithfulness now a static-mode finding |
+| `../market-research-agent` | llm_pipeline + web_grounding | drove the web_grounding split and the `_finalize` clamp; faithfulness now a static-mode finding. Its old tool_calling_agent label was the http_tool leap (requests to the Gamma export API; `web_search.invoke()` is procedural in graph.py, the model never picks tools) — corrected by the capability gating |
+| `../shikhu` | llm_pipeline, stack mcp + anthropic | drove the capability gating (app-storage sqlite + LLM-provider requests.post had produced tool_calling_agent + SQL agent, 17 misapplied dims) and the mcp/fastmcp table entries; top recommendation is now prompt injection/safety, which is right for a tool that feeds arbitrary code files into prompts |
 | `../course-rag` | rag, eval-heavy (ragas) | drove underscore-normalization, repeated-metric, output-artifact fixes; judge rationales verified here |
 
 ## Open items
 
-- **P2, needs counterexample**: presence → capability leaps (one "retriever" hit sets
-  `retrieval: true` ⇒ 11 RAG dims; consider ≥2 independent signals). And "retri-EVAL"
-  substring (`run_retrieval.py` as eval file) — the only real example so far is one
-  where current behavior was *correct* (course-rag), and word-boundary matching would
-  regress it; don't fix blindly.
+- **P2, needs counterexample**: presence → capability leaps — the sql/http half is
+  fixed (2026-07-09, shikhu counterexample; see Capability gating above), but the
+  retrieval half remains: one "retriever" hit sets `retrieval: true` ⇒ 11 RAG dims;
+  consider ≥2 independent signals. And "retri-EVAL" substring (`run_retrieval.py` as
+  eval file) — the only real example so far is one where current behavior was
+  *correct* (course-rag), and word-boundary matching would regress it; don't fix
+  blindly.
 - **Judge leniency** (example above) — tune the judge prompt's "covered" bar.
 - ~~Manifest parsing gap~~ — closed 2026-07-09: pyproject/package.json now get full
   unknown-dep parsing (see Detection heuristics).
@@ -231,7 +247,13 @@ natural primary path), **coverage diff** (`diff`, Phase 4), **CI/PR mode** (Phas
   to understand the project end to end before it goes public):
   - Standalone repo ready at `~/claude-workspace/eval-doctor` (subtree split via
     the mono-repo's `eval-doctor-split` branch; re-split + `git pull` to refresh it
-    if more eval-doctor commits land here first).
+    if more eval-doctor commits land here first — **already needed**: the capability
+    gating + mcp commits postdate the split).
+  - Gotcha: `uv pip install` in the standalone repo without
+    `--python .venv/bin/python` resolves to *this* venv via `VIRTUAL_ENV` and
+    repoints its editable install at the standalone copy — the `eval-doctor`
+    console script then silently runs stale code while pytest (source tree)
+    stays current. Reinstall `-e '.[dev]'` here to restore.
   - HANDOFF.md + project brief removed at its HEAD (kept in history — verified no
     secrets anywhere in history, `.env` never committed).
   - Verified there: fresh venv → 76 passed / 2 skipped (SDK extras absent — the

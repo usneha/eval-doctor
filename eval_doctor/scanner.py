@@ -54,6 +54,8 @@ IMPORT_SIGNALS: dict[str, str] = {
     "dspy": "framework:dspy",
     "haystack": "framework:haystack",
     "semantic_kernel": "framework:semantic_kernel",
+    "mcp": "framework:mcp",
+    "fastmcp": "framework:mcp",
     "openai": "sdk:openai",
     "anthropic": "sdk:anthropic",
     "chromadb": "vector_db:chroma",

@@ -235,6 +235,17 @@ def test_malformed_pyproject_falls_back_to_known_tables(tmp_path):
     assert "unknown_import" not in result.signals
 
 
+def test_mcp_imports_recognized(tmp_path):
+    # shikhu counterexample: mcp/fastmcp landed in unknown_import noise.
+    (tmp_path / "server.py").write_text("from fastmcp import FastMCP\n")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\ndependencies = ["mcp[cli]>=1.0"]\n'
+    )
+    result = scan_repo(tmp_path)
+    assert "framework:mcp" in result.signals
+    assert "unknown_import" not in result.signals
+
+
 def test_eval_files_still_detected_under_data(tmp_path):
     golden = tmp_path / "data" / "evals"
     golden.mkdir(parents=True)
