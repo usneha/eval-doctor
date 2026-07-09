@@ -226,7 +226,21 @@ natural primary path), **coverage diff** (`diff`, Phase 4), **CI/PR mode** (Phas
 ## Publish plan
 
 - Repo lives inside the `agentic-ai-sneha` mono-repo; launch is a **standalone public
-  repo** (fresh `git init` or subtree split) + PyPI packaging.
+  repo** (subtree split, done — see below) + PyPI packaging.
+- **Publish prep completed 2026-07-09, launch on hold at Sneha's request** (she wants
+  to understand the project end to end before it goes public):
+  - Standalone repo ready at `~/claude-workspace/eval-doctor` (subtree split via
+    the mono-repo's `eval-doctor-split` branch; re-split + `git pull` to refresh it
+    if more eval-doctor commits land here first).
+  - HANDOFF.md + project brief removed at its HEAD (kept in history — verified no
+    secrets anywhere in history, `.env` never committed).
+  - Verified there: fresh venv → 76 passed / 2 skipped (SDK extras absent — the
+    zero-key path), `uv build` sdist+wheel, wheel installed into a clean venv and
+    `eval-doctor audit` ran end-to-end on the sample fixture.
+  - PyPI name `eval-doctor` confirmed free (2026-07-09).
+  - Remaining outward steps (need Sneha): create the GitHub repo (`gh` CLI is not
+    installed — github.com/new + push, or `brew install gh`); PyPI token for upload.
+    Recommended order: GitHub first, let the 3.10–3.13 CI matrix run, then PyPI.
 - Already in place: MIT `LICENSE` (Sneha Upadhyaula), `.github/workflows/ci.yml`
   (zero-key pytest, Python 3.10–3.13; the 3.10 floor matters —
   `sys.stdlib_module_names`), version single-sourced from pyproject via package
