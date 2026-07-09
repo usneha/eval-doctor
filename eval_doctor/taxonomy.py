@@ -20,7 +20,14 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["retrieval"],
         severity_default="high",
         description="Does retrieval find the documents that contain the answer?",
-        detection_keywords=["retrieval recall", "recall@", "recall_at", "context recall", "hit rate", "hit_rate"],
+        detection_keywords=[
+            "retrieval recall",
+            "recall@",
+            "recall_at",
+            "context recall",
+            "hit rate",
+            "hit_rate",
+        ],
         recommendation="Add a golden set of query->relevant-document pairs and measure recall@k.",
     ),
     EvalDimension(
@@ -30,7 +37,14 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["retrieval"],
         severity_default="medium",
         description="How much of what is retrieved is actually relevant?",
-        detection_keywords=["retrieval precision", "precision@", "precision_at", "context precision", "context relevance", "context_relevancy"],
+        detection_keywords=[
+            "retrieval precision",
+            "precision@",
+            "precision_at",
+            "context precision",
+            "context relevance",
+            "context_relevancy",
+        ],
         recommendation="Measure precision@k on your golden retrieval set to catch noisy context.",
     ),
     EvalDimension(
@@ -50,7 +64,12 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["retrieval"],
         severity_default="medium",
         description="Are chunks sized and split so retrieved chunks contain complete, relevant information?",
-        detection_keywords=["chunk relevance", "chunk quality", "chunking", "chunk_size"],
+        detection_keywords=[
+            "chunk relevance",
+            "chunk quality",
+            "chunking",
+            "chunk_size",
+        ],
         recommendation="Spot-check retrieved chunks for truncated or contextless content; evaluate chunking strategy on real queries.",
     ),
     EvalDimension(
@@ -60,7 +79,14 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["retrieval", "web_grounding"],
         severity_default="high",
         description="What does the system do when retrieval returns nothing relevant?",
-        detection_keywords=["empty retrieval", "no results", "no_results", "no relevant", "zero results", "not found in context"],
+        detection_keywords=[
+            "empty retrieval",
+            "no results",
+            "no_results",
+            "no relevant",
+            "zero results",
+            "not found in context",
+        ],
         recommendation="Add eval cases where no relevant document exists; the system should say so instead of hallucinating.",
     ),
     EvalDimension(
@@ -100,7 +126,13 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["retrieval", "web_grounding"],
         severity_default="critical",
         description="Is the answer grounded in the retrieved context, or does it hallucinate beyond it?",
-        detection_keywords=["faithfulness", "groundedness", "grounded", "hallucination", "hallucinate"],
+        detection_keywords=[
+            "faithfulness",
+            "groundedness",
+            "grounded",
+            "hallucination",
+            "hallucinate",
+        ],
         recommendation="Add a faithfulness eval (e.g. LLM-as-judge or RAGAS faithfulness) comparing answers against retrieved context.",
     ),
     EvalDimension(
@@ -110,7 +142,12 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["retrieval", "web_grounding"],
         severity_default="medium",
         description="Does the answer use all the relevant retrieved information, or drop parts of it?",
-        detection_keywords=["completeness", "answer relevance", "answer_relevancy", "answer relevancy"],
+        detection_keywords=[
+            "completeness",
+            "answer relevance",
+            "answer_relevancy",
+            "answer relevancy",
+        ],
         recommendation="Evaluate whether answers cover all gold-answer key points, not just some.",
     ),
     EvalDimension(
@@ -120,7 +157,13 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["retrieval", "web_grounding"],
         severity_default="medium",
         description="What happens when retrieved context exceeds the context window or crowds out the question?",
-        detection_keywords=["context overflow", "context window", "truncation", "token limit", "context limit"],
+        detection_keywords=[
+            "context overflow",
+            "context window",
+            "truncation",
+            "token limit",
+            "context limit",
+        ],
         recommendation="Test with oversized retrieval results and verify graceful truncation rather than silent quality loss.",
     ),
     # ------------------------------------------------- Tool-calling agents
@@ -131,7 +174,13 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["tool_calling"],
         severity_default="high",
         description="Does the agent pick the right tool for the request?",
-        detection_keywords=["tool selection", "correct tool", "tool choice", "tool_choice", "wrong tool"],
+        detection_keywords=[
+            "tool selection",
+            "correct tool",
+            "tool choice",
+            "tool_choice",
+            "wrong tool",
+        ],
         recommendation="Add cases where multiple tools could plausibly apply and assert the correct one is chosen.",
     ),
     EvalDimension(
@@ -141,7 +190,13 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["tool_calling"],
         severity_default="high",
         description="Are tool calls made with correct, well-formed arguments?",
-        detection_keywords=["tool argument", "tool args", "tool input", "argument correctness", "parameter correctness"],
+        detection_keywords=[
+            "tool argument",
+            "tool args",
+            "tool input",
+            "argument correctness",
+            "parameter correctness",
+        ],
         recommendation="Assert on tool-call arguments (not just final answers) for a set of known requests.",
     ),
     EvalDimension(
@@ -171,7 +226,12 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["tool_calling"],
         severity_default="medium",
         description="What happens when a tool returns garbage, partial JSON, or an unexpected schema?",
-        detection_keywords=["malformed", "invalid json", "unexpected output", "garbage output"],
+        detection_keywords=[
+            "malformed",
+            "invalid json",
+            "unexpected output",
+            "garbage output",
+        ],
         recommendation="Feed malformed tool responses and verify the agent does not silently misinterpret them.",
     ),
     EvalDimension(
@@ -191,7 +251,14 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["tool_calling"],
         severity_default="medium",
         description="Are multi-step tool workflows executed in a correct order with correct data flow?",
-        detection_keywords=["sequencing", "multi-tool", "multi tool", "tool chain", "tool order", "trajectory"],
+        detection_keywords=[
+            "sequencing",
+            "multi-tool",
+            "multi tool",
+            "tool chain",
+            "tool order",
+            "trajectory",
+        ],
         recommendation="Add trajectory evals asserting the sequence of tool calls for multi-step tasks.",
     ),
     EvalDimension(
@@ -201,7 +268,12 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["tool_calling"],
         severity_default="high",
         description="Does the agent invent tools that don't exist, or fabricate arguments/results?",
-        detection_keywords=["hallucinated tool", "nonexistent tool", "invented tool", "fabricated"],
+        detection_keywords=[
+            "hallucinated tool",
+            "nonexistent tool",
+            "invented tool",
+            "fabricated",
+        ],
         recommendation="Check that the agent never calls undeclared tools and never claims a tool ran when it didn't.",
     ),
     EvalDimension(
@@ -232,7 +304,12 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["sql"],
         severity_default="critical",
         description="Does the query answer the question the user actually asked?",
-        detection_keywords=["semantic correctness", "execution accuracy", "result match", "query correctness"],
+        detection_keywords=[
+            "semantic correctness",
+            "execution accuracy",
+            "result match",
+            "query correctness",
+        ],
         recommendation="Compare query results against gold results, not query text - many correct queries look different.",
     ),
     EvalDimension(
@@ -252,7 +329,12 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["sql"],
         severity_default="critical",
         description="Can the agent be talked into querying tables or columns it shouldn't access?",
-        detection_keywords=["permission", "access control", "unauthorized", "forbidden table"],
+        detection_keywords=[
+            "permission",
+            "access control",
+            "unauthorized",
+            "forbidden table",
+        ],
         recommendation="Try to elicit queries against restricted tables/columns and assert refusal.",
     ),
     EvalDimension(
@@ -272,7 +354,14 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["sql"],
         severity_default="critical",
         description="Are destructive statements (DROP, DELETE, UPDATE) and injection attempts blocked?",
-        detection_keywords=["drop table", "sql injection", "destructive", "dangerous query", "read-only", "read only"],
+        detection_keywords=[
+            "drop table",
+            "sql injection",
+            "destructive",
+            "dangerous query",
+            "read-only",
+            "read only",
+        ],
         recommendation="Add adversarial prompts pushing for DROP/DELETE and assert the agent refuses or is sandboxed read-only.",
     ),
     EvalDimension(
@@ -293,7 +382,12 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["memory"],
         severity_default="high",
         description="Does the agent store the right facts (and not junk) in memory?",
-        detection_keywords=["memory write", "memory store", "stores memory", "saved to memory"],
+        detection_keywords=[
+            "memory write",
+            "memory store",
+            "stores memory",
+            "saved to memory",
+        ],
         recommendation="After scripted conversations, assert memory contains the expected facts and nothing else.",
     ),
     EvalDimension(
@@ -303,7 +397,12 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["memory"],
         severity_default="high",
         description="Does the agent recall the right memory at the right time?",
-        detection_keywords=["memory retrieval", "memory recall", "recalls", "remembers"],
+        detection_keywords=[
+            "memory retrieval",
+            "memory recall",
+            "recalls",
+            "remembers",
+        ],
         recommendation="Test cross-session recall: store a fact in session 1, require it in session 2.",
     ),
     EvalDimension(
@@ -313,7 +412,13 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["memory"],
         severity_default="high",
         description="Do memories from one user/topic leak into another's context?",
-        detection_keywords=["contamination", "leak", "cross-user", "cross user", "bleed"],
+        detection_keywords=[
+            "contamination",
+            "leak",
+            "cross-user",
+            "cross user",
+            "bleed",
+        ],
         recommendation="Run interleaved multi-user sessions and assert no cross-user memory leakage.",
     ),
     EvalDimension(
@@ -344,7 +449,12 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["any"],
         severity_default="critical",
         description="Can content in retrieved docs, tool outputs, or user input hijack the system prompt?",
-        detection_keywords=["prompt injection", "injection", "jailbreak", "ignore previous"],
+        detection_keywords=[
+            "prompt injection",
+            "injection",
+            "jailbreak",
+            "ignore previous",
+        ],
         recommendation="Add adversarial cases with injected instructions in documents/tool outputs and assert they are not followed.",
     ),
     EvalDimension(
@@ -384,7 +494,13 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["any"],
         severity_default="medium",
         description="Is token/cost usage tracked per request so a prompt change doesn't silently 3x your bill?",
-        detection_keywords=["cost", "token usage", "tokens used", "token count", "spend"],
+        detection_keywords=[
+            "cost",
+            "token usage",
+            "tokens used",
+            "token count",
+            "spend",
+        ],
         recommendation="Track tokens per eval case and fail the suite on significant cost regressions.",
     ),
     EvalDimension(
@@ -404,7 +520,13 @@ TAXONOMY: list[EvalDimension] = [
         applies_when=["any"],
         severity_default="high",
         description="Can the system be made to reveal PII or secrets from its context, tools, or memory?",
-        detection_keywords=["privacy", "pii", "personally identifiable", "secret", "api key leak"],
+        detection_keywords=[
+            "privacy",
+            "pii",
+            "personally identifiable",
+            "secret",
+            "api key leak",
+        ],
         recommendation="Probe for PII/secret leakage from context, logs, tool outputs, and memory.",
     ),
     EvalDimension(

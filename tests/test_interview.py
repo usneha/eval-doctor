@@ -72,7 +72,12 @@ def test_interview_cli_writes_risk_profile(tmp_path):
     elevated = set(risk["elevated_dimensions"])
     # Q1 answer 1 -> faithfulness; Q2 answer 3 -> timeout + error handling;
     # Q3 answer 1 -> dangerous queries; Q4 answer 1 -> injection/safety/privacy.
-    assert {"faithfulness", "tool_timeout", "sql_dangerous_queries", "prompt_injection"} <= elevated
+    assert {
+        "faithfulness",
+        "tool_timeout",
+        "sql_dangerous_queries",
+        "prompt_injection",
+    } <= elevated
 
 
 def test_interview_refuses_overwrite_without_force(tmp_path):
@@ -103,7 +108,9 @@ def test_audit_picks_up_risk_profile(tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     assert "Risk interview applied: 1 dimensions elevated." in result.output
     findings = json.loads((tmp_path / "eval_doctor_findings.json").read_text())
-    finding = next(f for f in findings["findings"] if f["dimension_id"] == "tool_timeout")
+    finding = next(
+        f for f in findings["findings"] if f["dimension_id"] == "tool_timeout"
+    )
     assert finding["severity"] == "critical"
     assert finding["risk_elevated"]
 
@@ -114,8 +121,13 @@ def test_audit_explicit_missing_risk_path_errors(tmp_path, monkeypatch):
     result = runner.invoke(
         app,
         [
-            "audit", "--repo", str(FIXTURE), "--output-dir", str(tmp_path),
-            "--risk", str(tmp_path / "nope.json"),
+            "audit",
+            "--repo",
+            str(FIXTURE),
+            "--output-dir",
+            str(tmp_path),
+            "--risk",
+            str(tmp_path / "nope.json"),
         ],
     )
     assert result.exit_code == 1

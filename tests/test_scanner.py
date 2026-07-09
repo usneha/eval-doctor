@@ -52,7 +52,9 @@ def test_detects_dependencies_in_requirements_txt():
 def test_output_artifacts_are_not_eval_files():
     from eval_doctor.scanner import _is_eval_file
 
-    assert not _is_eval_file("output/rag_eval.json", '{"answer": "use good formatting"}')
+    assert not _is_eval_file(
+        "output/rag_eval.json", '{"answer": "use good formatting"}'
+    )
     assert not _is_eval_file("results/eval_run_2.json", "{}")
     assert _is_eval_file("evals/test_faithfulness.py", "")
 
@@ -63,7 +65,10 @@ def test_notebook_code_cells_are_parsed(tmp_path):
     nb = {
         "cells": [
             {"cell_type": "markdown", "source": ["# uses a retriever, honest"]},
-            {"cell_type": "code", "source": ["import chromadb\n", "client = chromadb.Client()\n"]},
+            {
+                "cell_type": "code",
+                "source": ["import chromadb\n", "client = chromadb.Client()\n"],
+            },
         ]
     }
     (tmp_path / "rag_demo.ipynb").write_text(json.dumps(nb))
@@ -179,9 +184,9 @@ def test_data_dir_files_do_not_feed_signals(tmp_path):
 
 def test_pyproject_deps_fully_parsed(tmp_path):
     (tmp_path / "pyproject.toml").write_text(
-        '[project]\n'
+        "[project]\n"
         'dependencies = ["langchain>=0.2", "some-novel-framework[extra]>=1.0"]\n'
-        '[project.optional-dependencies]\n'
+        "[project.optional-dependencies]\n"
         'dev = ["chromadb"]\n'
     )
     result = scan_repo(tmp_path)
@@ -193,7 +198,7 @@ def test_pyproject_deps_fully_parsed(tmp_path):
 
 def test_pyproject_poetry_deps_parsed(tmp_path):
     (tmp_path / "pyproject.toml").write_text(
-        '[tool.poetry.dependencies]\n'
+        "[tool.poetry.dependencies]\n"
         'python = "^3.10"\n'
         'chromadb = "^0.5"\n'
         'novel-lib = "^1.0"\n'

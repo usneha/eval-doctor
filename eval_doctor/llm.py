@@ -15,7 +15,13 @@ import shutil
 import subprocess
 from typing import Protocol
 
-from .schemas import CapabilityProfile, CoverageFinding, CoverageJudgment, CoverageJudgments, Evidence
+from .schemas import (
+    CapabilityProfile,
+    CoverageFinding,
+    CoverageJudgment,
+    CoverageJudgments,
+    Evidence,
+)
 
 ANTHROPIC_MODEL = "claude-opus-4-8"
 OPENAI_MODEL = "gpt-4o-mini"
@@ -76,7 +82,9 @@ class LLMProvider(Protocol):
     ) -> list[CoverageJudgment]: ...
 
 
-def _evidence_message(evidence: list[Evidence], static_profile: CapabilityProfile) -> str:
+def _evidence_message(
+    evidence: list[Evidence], static_profile: CapabilityProfile
+) -> str:
     evidence_lines = "\n".join(
         f"- [{e.kind}] {e.path}: {e.signal} :: {e.snippet}"
         for e in evidence[:MAX_EVIDENCE_ITEMS]
@@ -125,7 +133,9 @@ def enrich_profile(
     return _finalize(provider.extract(evidence, static_profile), static_profile)
 
 
-def _finalize(profile: CapabilityProfile, static_profile: CapabilityProfile) -> CapabilityProfile:
+def _finalize(
+    profile: CapabilityProfile, static_profile: CapabilityProfile
+) -> CapabilityProfile:
     profile.source = "static+llm"
     # The scanner's eval-file detection is ground truth; don't let the
     # model drop or invent eval files.
@@ -163,7 +173,9 @@ class AnthropicProvider:
             model=self._model,
             max_tokens=2048,
             system=_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": _evidence_message(evidence, static_profile)}],
+            messages=[
+                {"role": "user", "content": _evidence_message(evidence, static_profile)}
+            ],
             output_format=CapabilityProfile,
         )
         return response.parsed_output
@@ -176,7 +188,10 @@ class AnthropicProvider:
             max_tokens=4096,
             system=_COVERAGE_SYSTEM_PROMPT,
             messages=[
-                {"role": "user", "content": _coverage_message(eval_file_contents, findings)}
+                {
+                    "role": "user",
+                    "content": _coverage_message(eval_file_contents, findings),
+                }
             ],
             output_format=CoverageJudgments,
         )
@@ -201,7 +216,10 @@ class OpenAIProvider:
             model=self._model,
             messages=[
                 {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": _evidence_message(evidence, static_profile)},
+                {
+                    "role": "user",
+                    "content": _evidence_message(evidence, static_profile),
+                },
             ],
             response_format=CapabilityProfile,
         )
@@ -217,7 +235,10 @@ class OpenAIProvider:
             model=self._model,
             messages=[
                 {"role": "system", "content": _COVERAGE_SYSTEM_PROMPT},
-                {"role": "user", "content": _coverage_message(eval_file_contents, findings)},
+                {
+                    "role": "user",
+                    "content": _coverage_message(eval_file_contents, findings),
+                },
             ],
             response_format=CoverageJudgments,
         )

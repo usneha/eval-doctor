@@ -34,7 +34,9 @@ def test_anthropic_provider_enriches_profile():
     client = _mock_client(llm_profile)
     provider = AnthropicProvider(client=client)
 
-    evidence = [Evidence(path="app/retriever.py", kind="import", signal="vector_db:chroma")]
+    evidence = [
+        Evidence(path="app/retriever.py", kind="import", signal="vector_db:chroma")
+    ]
     result = enrich_profile(provider, evidence, static)
 
     assert result.source == "static+llm"
@@ -53,7 +55,9 @@ def test_openai_provider_enriches_profile():
     from eval_doctor.llm import OpenAIProvider
 
     static = CapabilityProfile(capabilities=["retrieval"], retrieval=True)
-    llm_profile = CapabilityProfile(system_type=["rag"], capabilities=["retrieval"], retrieval=True)
+    llm_profile = CapabilityProfile(
+        system_type=["rag"], capabilities=["retrieval"], retrieval=True
+    )
     client = MagicMock()
     completion = MagicMock()
     completion.choices = [MagicMock()]
@@ -108,7 +112,9 @@ def test_finalize_strips_retrieval_claimed_from_web_search_alone():
         capabilities=["tool_calling", "web_grounding", "retrieval"],
         retrieval=True,
     )
-    result = enrich_profile(AnthropicProvider(client=_mock_client(llm_profile)), [], static)
+    result = enrich_profile(
+        AnthropicProvider(client=_mock_client(llm_profile)), [], static
+    )
     assert not result.retrieval
     assert "rag" not in result.system_type
     assert "retrieval" not in result.capabilities
@@ -116,11 +122,15 @@ def test_finalize_strips_retrieval_claimed_from_web_search_alone():
 
 
 def test_finalize_keeps_retrieval_when_static_saw_corpus_signals():
-    static = CapabilityProfile(retrieval=True, capabilities=["retrieval", "web_grounding"])
+    static = CapabilityProfile(
+        retrieval=True, capabilities=["retrieval", "web_grounding"]
+    )
     llm_profile = CapabilityProfile(
         system_type=["rag"], capabilities=["retrieval", "web_grounding"], retrieval=True
     )
-    result = enrich_profile(AnthropicProvider(client=_mock_client(llm_profile)), [], static)
+    result = enrich_profile(
+        AnthropicProvider(client=_mock_client(llm_profile)), [], static
+    )
     assert result.retrieval
     assert "rag" in result.system_type
 
@@ -131,7 +141,9 @@ def test_anthropic_provider_judges_coverage():
     judgments = CoverageJudgments(
         judgments=[
             CoverageJudgment(
-                dimension_id="faithfulness", status="covered", rationale="ragas metric computed"
+                dimension_id="faithfulness",
+                status="covered",
+                rationale="ragas metric computed",
             )
         ]
     )
@@ -214,7 +226,9 @@ def test_default_provider_accepts_anthropic_auth_token(monkeypatch):
 
 def test_default_provider_falls_back_to_claude_cli_only_when_opted_in(monkeypatch):
     _clear_credentials(monkeypatch)
-    monkeypatch.setattr("eval_doctor.llm.shutil.which", lambda _name: "/usr/local/bin/claude")
+    monkeypatch.setattr(
+        "eval_doctor.llm.shutil.which", lambda _name: "/usr/local/bin/claude"
+    )
     # A merely-installed claude CLI is not intent to spend subscription usage.
     assert get_default_provider() is None
     provider = get_default_provider(include_claude_cli=True)
@@ -236,7 +250,9 @@ def _cli_run_stub(reply_text: str, calls: list, returncode: int = 0, stderr: str
 
 
 def test_claude_code_provider_extracts_profile_from_cli_output():
-    profile = CapabilityProfile(system_type=["rag"], capabilities=["retrieval"], retrieval=True)
+    profile = CapabilityProfile(
+        system_type=["rag"], capabilities=["retrieval"], retrieval=True
+    )
     # The model was told not to fence its JSON, but tolerate it anyway.
     calls: list = []
     provider = ClaudeCodeProvider(
@@ -244,7 +260,9 @@ def test_claude_code_provider_extracts_profile_from_cli_output():
     )
 
     static = CapabilityProfile()
-    evidence = [Evidence(path="app/retriever.py", kind="import", signal="vector_db:chroma")]
+    evidence = [
+        Evidence(path="app/retriever.py", kind="import", signal="vector_db:chroma")
+    ]
     result = provider.extract(evidence, static)
 
     assert result.retrieval and result.system_type == ["rag"]
@@ -289,6 +307,8 @@ def test_claude_code_provider_raises_on_non_json_reply():
     import pytest
 
     calls: list = []
-    provider = ClaudeCodeProvider(run=_cli_run_stub("Sorry, I cannot help with that.", calls))
+    provider = ClaudeCodeProvider(
+        run=_cli_run_stub("Sorry, I cannot help with that.", calls)
+    )
     with pytest.raises(ValueError, match="no JSON object"):
         provider.extract([], CapabilityProfile())

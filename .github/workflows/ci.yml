@@ -8,6 +8,23 @@ on:
   pull_request:
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Validate lockfile is in sync with pyproject.toml
+        run: uv lock --check
+      - name: Sync dependencies
+        run: uv sync --frozen --extra dev
+      - name: Lint + format check (ruff)
+        run: |
+          uv run ruff check eval_doctor tests
+          uv run ruff format --check eval_doctor tests
+
   test:
     runs-on: ubuntu-latest
     strategy:
@@ -16,8 +33,11 @@ jobs:
         python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install -e ".[dev]"
-      - run: pytest -q
+          enable-cache: true
+      - name: Sync dependencies
+        run: uv sync --frozen --extra dev
+      - name: Run tests
+        run: uv run pytest -q

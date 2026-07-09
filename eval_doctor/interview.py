@@ -37,10 +37,18 @@ QUESTION_BANK: list[InterviewQuestion] = [
         context="I noticed your system retrieves from a local corpus or index.",
         prompt="Which retrieval failure would be most expensive for you?",
         options=[
-            InterviewOption(label="Returning a hallucinated answer", dimension_ids=["faithfulness"]),
-            InterviewOption(label="Missing the right document", dimension_ids=["retrieval_recall"]),
-            InterviewOption(label="Citing the wrong source", dimension_ids=["citation_correctness"]),
-            InterviewOption(label="Using stale information", dimension_ids=["stale_documents"]),
+            InterviewOption(
+                label="Returning a hallucinated answer", dimension_ids=["faithfulness"]
+            ),
+            InterviewOption(
+                label="Missing the right document", dimension_ids=["retrieval_recall"]
+            ),
+            InterviewOption(
+                label="Citing the wrong source", dimension_ids=["citation_correctness"]
+            ),
+            InterviewOption(
+                label="Using stale information", dimension_ids=["stale_documents"]
+            ),
         ],
     ),
     InterviewQuestion(
@@ -49,10 +57,22 @@ QUESTION_BANK: list[InterviewQuestion] = [
         context="I noticed your system grounds answers in web search results.",
         prompt="Which grounding failure would be most expensive for you?",
         options=[
-            InterviewOption(label="Confidently wrong claims from search results", dimension_ids=["faithfulness"]),
-            InterviewOption(label="Answers built on outdated pages", dimension_ids=["stale_documents"]),
-            InterviewOption(label="No results found and the system improvises", dimension_ids=["empty_retrieval"]),
-            InterviewOption(label="Attributing claims to the wrong source", dimension_ids=["citation_correctness"]),
+            InterviewOption(
+                label="Confidently wrong claims from search results",
+                dimension_ids=["faithfulness"],
+            ),
+            InterviewOption(
+                label="Answers built on outdated pages",
+                dimension_ids=["stale_documents"],
+            ),
+            InterviewOption(
+                label="No results found and the system improvises",
+                dimension_ids=["empty_retrieval"],
+            ),
+            InterviewOption(
+                label="Attributing claims to the wrong source",
+                dimension_ids=["citation_correctness"],
+            ),
         ],
     ),
     InterviewQuestion(
@@ -61,10 +81,21 @@ QUESTION_BANK: list[InterviewQuestion] = [
         context="I noticed your agent calls tools.",
         prompt="What worries you most?",
         options=[
-            InterviewOption(label="Wrong tool selected", dimension_ids=["tool_selection"]),
-            InterviewOption(label="Correct tool called with wrong arguments", dimension_ids=["tool_arguments"]),
-            InterviewOption(label="Tool hangs, times out, or errors", dimension_ids=["tool_timeout", "tool_error_handling"]),
-            InterviewOption(label="Tool succeeds but its output is misinterpreted", dimension_ids=["tool_result_interpretation"]),
+            InterviewOption(
+                label="Wrong tool selected", dimension_ids=["tool_selection"]
+            ),
+            InterviewOption(
+                label="Correct tool called with wrong arguments",
+                dimension_ids=["tool_arguments"],
+            ),
+            InterviewOption(
+                label="Tool hangs, times out, or errors",
+                dimension_ids=["tool_timeout", "tool_error_handling"],
+            ),
+            InterviewOption(
+                label="Tool succeeds but its output is misinterpreted",
+                dimension_ids=["tool_result_interpretation"],
+            ),
         ],
     ),
     InterviewQuestion(
@@ -73,10 +104,22 @@ QUESTION_BANK: list[InterviewQuestion] = [
         context="I noticed your system generates or runs SQL.",
         prompt="Which SQL failure would be most expensive for you?",
         options=[
-            InterviewOption(label="A destructive or dangerous query gets executed", dimension_ids=["sql_dangerous_queries"]),
-            InterviewOption(label="A plausible but wrong result gets trusted", dimension_ids=["sql_semantic_correctness", "sql_aggregation"]),
-            InterviewOption(label="Data is read that the user shouldn't see", dimension_ids=["sql_permissions", "sql_row_filtering"]),
-            InterviewOption(label="Queries just fail with syntax errors", dimension_ids=["sql_syntax"]),
+            InterviewOption(
+                label="A destructive or dangerous query gets executed",
+                dimension_ids=["sql_dangerous_queries"],
+            ),
+            InterviewOption(
+                label="A plausible but wrong result gets trusted",
+                dimension_ids=["sql_semantic_correctness", "sql_aggregation"],
+            ),
+            InterviewOption(
+                label="Data is read that the user shouldn't see",
+                dimension_ids=["sql_permissions", "sql_row_filtering"],
+            ),
+            InterviewOption(
+                label="Queries just fail with syntax errors",
+                dimension_ids=["sql_syntax"],
+            ),
         ],
     ),
     InterviewQuestion(
@@ -85,10 +128,21 @@ QUESTION_BANK: list[InterviewQuestion] = [
         context="I noticed your system keeps memory across interactions.",
         prompt="Which memory failure would be most expensive for you?",
         options=[
-            InterviewOption(label="Memories leak across users or topics", dimension_ids=["memory_contamination"]),
-            InterviewOption(label="Wrong or stale facts get recalled", dimension_ids=["memory_retrieval", "memory_forgetting"]),
-            InterviewOption(label="Stated preferences are silently forgotten", dimension_ids=["memory_preference_persistence"]),
-            InterviewOption(label="Junk gets written into memory", dimension_ids=["memory_write"]),
+            InterviewOption(
+                label="Memories leak across users or topics",
+                dimension_ids=["memory_contamination"],
+            ),
+            InterviewOption(
+                label="Wrong or stale facts get recalled",
+                dimension_ids=["memory_retrieval", "memory_forgetting"],
+            ),
+            InterviewOption(
+                label="Stated preferences are silently forgotten",
+                dimension_ids=["memory_preference_persistence"],
+            ),
+            InterviewOption(
+                label="Junk gets written into memory", dimension_ids=["memory_write"]
+            ),
         ],
     ),
     InterviewQuestion(
@@ -101,7 +155,10 @@ QUESTION_BANK: list[InterviewQuestion] = [
                 label="Customer-facing production",
                 dimension_ids=["prompt_injection", "safety", "privacy"],
             ),
-            InterviewOption(label="Internal production (colleagues rely on it)", dimension_ids=["privacy"]),
+            InterviewOption(
+                label="Internal production (colleagues rely on it)",
+                dimension_ids=["privacy"],
+            ),
             InterviewOption(label="Internal prototype or demo", dimension_ids=[]),
             InterviewOption(label="Research or personal project", dimension_ids=[]),
         ],
@@ -137,4 +194,6 @@ def build_risk_profile(
         for dim_id in option.dimension_ids:
             if dim_id not in elevated:
                 elevated.append(dim_id)
-    return RiskProfile(repo_path=repo_path, answers=answers, elevated_dimensions=elevated)
+    return RiskProfile(
+        repo_path=repo_path, answers=answers, elevated_dimensions=elevated
+    )

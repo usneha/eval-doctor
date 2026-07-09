@@ -17,7 +17,12 @@ from .taxonomy import dimensions_for
 
 _SEVERITY_WEIGHT = {"low": 1, "medium": 2, "high": 3, "critical": 4}
 _STATUS_SCORE = {"covered": 1.0, "weak": 0.5, "missing": 0.0}
-_SEVERITY_BUMP = {"low": "medium", "medium": "high", "high": "critical", "critical": "critical"}
+_SEVERITY_BUMP = {
+    "low": "medium",
+    "medium": "high",
+    "high": "critical",
+    "critical": "critical",
+}
 
 # Tracing/observability tooling gives you the data to catch these regressions
 # even without explicit evals - worth partial credit, never full.
@@ -80,11 +85,19 @@ def analyze_coverage(
             status = "weak"
         else:
             status = "missing"
-        evidence = sorted({f"{kw!r} in {path}" for kw, paths in hits.items() for path in paths})
-        if status == "missing" and dim.id in _OBSERVABILITY_CREDIT_DIMS and observability:
+        evidence = sorted(
+            {f"{kw!r} in {path}" for kw, paths in hits.items() for path in paths}
+        )
+        if (
+            status == "missing"
+            and dim.id in _OBSERVABILITY_CREDIT_DIMS
+            and observability
+        ):
             status = "weak"
             names = ", ".join(s.split(":", 1)[1] for s in observability)
-            evidence = [f"tracing detected ({names}) - data exists, but no regression check on it"]
+            evidence = [
+                f"tracing detected ({names}) - data exists, but no regression check on it"
+            ]
         # Anchor gaps to the code that makes the dimension apply, so the
         # recommendation reads as "this file needs it", not boilerplate.
         related_code: list[str] = []
@@ -102,7 +115,9 @@ def analyze_coverage(
                 dimension_name=dim.name,
                 category=dim.category,
                 status=status,
-                severity=_SEVERITY_BUMP[dim.severity_default] if risk_elevated else dim.severity_default,
+                severity=_SEVERITY_BUMP[dim.severity_default]
+                if risk_elevated
+                else dim.severity_default,
                 evidence=evidence,
                 recommendation=dim.recommendation,
                 related_code=related_code,
@@ -122,7 +137,9 @@ def analyze_coverage(
     return report
 
 
-def apply_coverage_judgments(report: AuditReport, judgments: list[CoverageJudgment]) -> None:
+def apply_coverage_judgments(
+    report: AuditReport, judgments: list[CoverageJudgment]
+) -> None:
     """Merge LLM coverage judgments into the report, in place.
 
     The LLM read the actual eval file contents, so its verdict overrides the
@@ -162,7 +179,10 @@ def _overall(findings: list[CoverageFinding], has_evals: bool) -> str:
         # earns a "low".
         return "low" if any(f.status != "missing" for f in findings) else "none"
     total = sum(_SEVERITY_WEIGHT[f.severity] for f in findings)
-    score = sum(_SEVERITY_WEIGHT[f.severity] * _STATUS_SCORE[f.status] for f in findings) / total
+    score = (
+        sum(_SEVERITY_WEIGHT[f.severity] * _STATUS_SCORE[f.status] for f in findings)
+        / total
+    )
     if score >= 0.75:
         return "high"
     if score >= 0.4:

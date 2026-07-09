@@ -22,9 +22,26 @@ except ModuleNotFoundError:  # Python 3.10: tomli is a declared dependency
 from .schemas import Evidence, ScanResult
 
 SKIP_DIRS = {
-    ".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv",
-    "env", ".env", ".tox", ".mypy_cache", ".ruff_cache", ".pytest_cache",
-    "dist", "build", ".next", ".cache", "site-packages", ".idea", ".vscode",
+    ".git",
+    ".hg",
+    ".svn",
+    "node_modules",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "env",
+    ".env",
+    ".tox",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".pytest_cache",
+    "dist",
+    "build",
+    ".next",
+    ".cache",
+    "site-packages",
+    ".idea",
+    ".vscode",
 }
 
 CODE_EXTENSIONS = {".py", ".ts", ".tsx", ".js", ".jsx", ".ipynb"}
@@ -34,7 +51,12 @@ CONFIG_EXTENSIONS = {".yaml", ".yml", ".json", ".toml", ".cfg", ".ini"}
 # ARCHITECTURE.md and competency-model docs describe capabilities of *other*
 # repos). Same principle as the SQL code-files-only rule.
 PROSE_EXTENSIONS = {".md", ".txt"}
-TEXT_EXTENSIONS = CODE_EXTENSIONS | CONFIG_EXTENSIONS | PROSE_EXTENSIONS | {".jinja", ".jinja2", ".prompt"}
+TEXT_EXTENSIONS = (
+    CODE_EXTENSIONS
+    | CONFIG_EXTENSIONS
+    | PROSE_EXTENSIONS
+    | {".jinja", ".jinja2", ".prompt"}
+)
 
 MAX_FILE_BYTES = 512_000
 MAX_SNIPPET_CHARS = 240
@@ -150,8 +172,12 @@ REQUIREMENT_LINE_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 # against the known tables only - lock files would flood unknown_import with
 # transitive deps that don't state intent.
 MANIFEST_FILENAMES = {
-    "pyproject.toml", "package.json", "package-lock.json", "setup.cfg",
-    "environment.yml", "environment.yaml",
+    "pyproject.toml",
+    "package.json",
+    "package-lock.json",
+    "setup.cfg",
+    "environment.yml",
+    "environment.yaml",
 }
 
 # SQL query text: uppercase SELECT...FROM on one line, only in code files.
@@ -176,8 +202,18 @@ IMPORT_RE = re.compile(r"^\s*(?:from|import)\s+([A-Za-z_][A-Za-z0-9_]*)", re.MUL
 
 # Keywords that mark a test file as LLM-eval-related (vs ordinary unit tests).
 EVAL_CONTENT_HINTS = [
-    "faithfulness", "hallucination", "llm", "prompt", "completion", "rag",
-    "retrieval", "agent", "eval", "judge", "golden", "assertion on model",
+    "faithfulness",
+    "hallucination",
+    "llm",
+    "prompt",
+    "completion",
+    "rag",
+    "retrieval",
+    "agent",
+    "eval",
+    "judge",
+    "golden",
+    "assertion on model",
 ]
 
 
@@ -246,7 +282,9 @@ def _pyproject_deps(content: str) -> list[str] | None:
             specs.extend(extra)
         poetry = data.get("tool", {}).get("poetry", {})
         tables = [poetry.get("dependencies", {}), poetry.get("dev-dependencies", {})]
-        tables.extend(g.get("dependencies", {}) for g in poetry.get("group", {}).values())
+        tables.extend(
+            g.get("dependencies", {}) for g in poetry.get("group", {}).values()
+        )
         for table in tables:
             specs.extend(name for name in table if name.lower() != "python")
     except (tomllib.TOMLDecodeError, TypeError, AttributeError):
@@ -258,7 +296,9 @@ def _package_json_deps(content: str) -> list[str] | None:
     """Dependency names from a package.json, or None if it doesn't parse."""
     try:
         data = json.loads(content)
-        deps = list(data.get("dependencies", {})) + list(data.get("devDependencies", {}))
+        deps = list(data.get("dependencies", {})) + list(
+            data.get("devDependencies", {})
+        )
     except (json.JSONDecodeError, TypeError, AttributeError):
         return None
     return [d for d in deps if isinstance(d, str)]
@@ -271,7 +311,11 @@ def _is_eval_file(rel_path: str, content: str) -> bool:
     if any(p.lower() in EVAL_DIR_NAMES for p in parts[:-1]):
         return True
     name = Path(rel_path).name.lower()
-    if "eval" in name and Path(rel_path).suffix in CODE_EXTENSIONS | {".yaml", ".yml", ".json"}:
+    if "eval" in name and Path(rel_path).suffix in CODE_EXTENSIONS | {
+        ".yaml",
+        ".yml",
+        ".json",
+    }:
         return True
     if TEST_FILE_RE.match(name):
         lower = content.lower()
@@ -279,7 +323,9 @@ def _is_eval_file(rel_path: str, content: str) -> bool:
     return False
 
 
-def scan_repo(repo_path: str | Path, evals_path: str | Path | None = None) -> ScanResult:
+def scan_repo(
+    repo_path: str | Path, evals_path: str | Path | None = None
+) -> ScanResult:
     """Scan a repo and return detected signals, evidence, and eval files."""
     repo = Path(repo_path).resolve()
     if not repo.is_dir():
@@ -289,7 +335,10 @@ def scan_repo(repo_path: str | Path, evals_path: str | Path | None = None) -> Sc
     signal_counts: dict[str, int] = {}
 
     def add_evidence(
-        signal: str, path: str, kind: Literal["import", "pattern", "filename"], snippet: str
+        signal: str,
+        path: str,
+        kind: Literal["import", "pattern", "filename"],
+        snippet: str,
     ) -> None:
         if signal not in result.signals:
             result.signals.append(signal)
@@ -356,7 +405,12 @@ def scan_repo(repo_path: str | Path, evals_path: str | Path | None = None) -> Sc
                     note_unknown(module, rel, f"import {module}")
             sql_match = SQL_QUERY_RE.search(content)
             if sql_match:
-                add_evidence("sql_query_text", rel, "pattern", _snippet(content, sql_match.start()))
+                add_evidence(
+                    "sql_query_text",
+                    rel,
+                    "pattern",
+                    _snippet(content, sql_match.start()),
+                )
         elif path.name.lower() in MANIFEST_FILENAMES:
             name = path.name.lower()
             if name == "pyproject.toml":
@@ -368,7 +422,11 @@ def scan_repo(repo_path: str | Path, evals_path: str | Path | None = None) -> Sc
             if deps is None:
                 for dep, signal in IMPORT_SIGNALS.items():
                     needle = dep.replace("_", "-")
-                    if f'"{needle}"' in lower or f"'{needle}'" in lower or f'"{dep}"' in lower:
+                    if (
+                        f'"{needle}"' in lower
+                        or f"'{needle}'" in lower
+                        or f'"{dep}"' in lower
+                    ):
                         add_evidence(signal, rel, "pattern", f"dependency: {dep}")
             else:
                 for raw in deps:
@@ -391,7 +449,9 @@ def scan_repo(repo_path: str | Path, evals_path: str | Path | None = None) -> Sc
                 dep = match.group(1).replace("-", "_").replace(".", "_")
                 signal = _import_signal(dep)
                 if signal:
-                    add_evidence(signal, rel, "pattern", f"dependency: {match.group(1)}")
+                    add_evidence(
+                        signal, rel, "pattern", f"dependency: {match.group(1)}"
+                    )
                 else:
                     note_unknown(dep, rel, f"dependency: {match.group(1)}")
 
@@ -414,7 +474,9 @@ def scan_repo(repo_path: str | Path, evals_path: str | Path | None = None) -> Sc
             ev_path, snippet = unknown_imports[module]
             kind = "import" if snippet.startswith("import ") else "pattern"
             result.evidence.append(
-                Evidence(path=ev_path, kind=kind, signal="unknown_import", snippet=snippet)
+                Evidence(
+                    path=ev_path, kind=kind, signal="unknown_import", snippet=snippet
+                )
             )
 
     return result

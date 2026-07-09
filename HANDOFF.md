@@ -11,12 +11,13 @@ CLI that scans an AI-system repo, infers capabilities, compares them against a b
 ## Status
 
 `eval-doctor audit`, `eval-doctor interview`, and `eval-doctor show-taxonomy` work
-end-to-end. **82 tests, all green.** Ten local commits on the
+end-to-end. **84 tests, all green.** Eleven local commits on the
 mono-repo `main`, intentionally **not pushed** (launch plan is a standalone repo, see
 Publish plan):
 
 ```
-(HEAD)  capability gating (shikhu counterexample) + mcp/fastmcp table entries
+(HEAD)  OSS hygiene from shikhu: ruff, uv.lock, release workflow, dependabot, CONTRIBUTING
+33f95b9 capability gating (shikhu counterexample) + mcp/fastmcp table entries
 2b51d30 full unknown-dep parsing for pyproject.toml + package.json
 20b9b94 scanner false-positive fixes: prose, manifests-only deps, data dirs
 196ddf5 README documents the claude CLI subscription path
@@ -265,6 +266,20 @@ natural primary path), **coverage diff** (`diff`, Phase 4), **CI/PR mode** (Phas
     Recommended order: GitHub first, let the 3.10–3.13 CI matrix run, then PyPI.
 - Already in place: MIT `LICENSE` (Sneha Upadhyaula), `.github/workflows/ci.yml`
   (zero-key pytest, Python 3.10–3.13; the 3.10 floor matters —
-  `sys.stdlib_module_names`), version single-sourced from pyproject via package
-  metadata, public-audience README, current `examples/sample_report.md`.
+  `sys.stdlib_module_names`; plus a lint job: `uv lock --check`, ruff check +
+  format), version single-sourced from pyproject via package metadata,
+  public-audience README, current `examples/sample_report.md`.
+- OSS hygiene adopted from shikhu (2026-07-09, arjun's quiz CLI is the reference
+  implementation): ruff lint+format (config in pyproject; `B008` ignored — typer
+  idiom; one-time reformat applied), committed `uv.lock`,
+  `.github/workflows/release.yml` — pushing a `vX.Y.Z` tag runs tests, builds,
+  publishes to **PyPI via Trusted Publishing (OIDC, no token stored)**, and cuts a
+  GitHub Release with generated notes — `.github/dependabot.yml` (uv + actions
+  ecosystems), `CONTRIBUTING.md` (encodes the counterexample-first rule and the
+  signal-table first-PR path publicly), `tests/test_packaging.py` (`--version`
+  matches metadata, help lists commands).
+- Because of Trusted Publishing, **no PyPI API token is needed**: after creating
+  the GitHub repo, register it once as a *pending publisher* on pypi.org
+  (project name `eval-doctor`, workflow `release.yml`), then `git tag v0.1.0 &&
+  git push --tags` does the rest.
 - `.gitignore` already excludes `.env`, `.venv`, caches, and generated reports.

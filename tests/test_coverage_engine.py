@@ -50,7 +50,9 @@ def test_tracing_gives_weak_credit_for_latency_and_cost():
 
 def test_tracing_credit_without_evals_rates_low_not_none():
     # "Overall: none" beside weak tracing-credit rows read as inconsistent.
-    scan = ScanResult(repo_path="/tmp/x", signals=["retrieval", "observability:langfuse"])
+    scan = ScanResult(
+        repo_path="/tmp/x", signals=["retrieval", "observability:langfuse"]
+    )
     profile = CapabilityProfile(retrieval=True, capabilities=["retrieval"])
     report = analyze_coverage(scan, profile)
     assert not report.profile.eval_files_detected
@@ -75,14 +77,18 @@ def _rag_report(eval_file_contents):
         eval_file_contents=eval_file_contents,
     )
     profile = CapabilityProfile(
-        retrieval=True, capabilities=["retrieval"], eval_files_detected=list(eval_file_contents)
+        retrieval=True,
+        capabilities=["retrieval"],
+        eval_files_detected=list(eval_file_contents),
     )
     return analyze_coverage(scan, profile)
 
 
 def test_underscored_metric_names_match():
     # ragas-style context_recall must match the "context recall" keyword.
-    report = _rag_report({"evals/run.py": "scores = evaluate(metrics=[context_recall])\n" * 3})
+    report = _rag_report(
+        {"evals/run.py": "scores = evaluate(metrics=[context_recall])\n" * 3}
+    )
     by_id = {f.dimension_id: f for f in report.findings}
     assert by_id["retrieval_recall"].status == "covered"
 
@@ -118,12 +124,18 @@ def test_no_eval_files_gives_none_coverage():
 def test_web_grounding_gets_grounding_dims_without_chunking_dims():
     scan = ScanResult(repo_path="/tmp/x", signals=["web_search", "tool_calling"])
     profile = CapabilityProfile(
-        capabilities=["tool_calling", "web_grounding"], system_type=["tool_calling_agent"]
+        capabilities=["tool_calling", "web_grounding"],
+        system_type=["tool_calling_agent"],
     )
     report = analyze_coverage(scan, profile)
     ids = {f.dimension_id for f in report.findings}
     # Grounding risks apply to web-search systems...
-    assert {"faithfulness", "empty_retrieval", "citation_correctness", "stale_documents"} <= ids
+    assert {
+        "faithfulness",
+        "empty_retrieval",
+        "citation_correctness",
+        "stale_documents",
+    } <= ids
     # ...but corpus/index mechanics do not.
     assert "chunk_relevance" not in ids
     assert "retrieval_recall" not in ids
@@ -198,7 +210,13 @@ def test_judgments_cannot_revoke_tracing_credit():
     # The judge only sees eval files, so its "missing" cannot undo the credit.
     apply_coverage_judgments(
         report,
-        [CoverageJudgment(dimension_id="latency_regression", status="missing", rationale="no tests")],
+        [
+            CoverageJudgment(
+                dimension_id="latency_regression",
+                status="missing",
+                rationale="no tests",
+            )
+        ],
     )
     assert by_id["latency_regression"].status == "weak"
     assert "tracing detected" in by_id["latency_regression"].evidence[0]
@@ -220,7 +238,9 @@ def test_apply_coverage_judgments_recomputes_overall():
     report = _rag_report({"evals/run.py": "runs the golden set"})
     assert report.overall_coverage != "high"
     judgments = [
-        CoverageJudgment(dimension_id=f.dimension_id, status="covered", rationale="tested")
+        CoverageJudgment(
+            dimension_id=f.dimension_id, status="covered", rationale="tested"
+        )
         for f in report.findings
     ]
     apply_coverage_judgments(report, judgments)

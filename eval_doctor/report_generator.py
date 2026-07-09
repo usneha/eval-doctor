@@ -12,9 +12,19 @@ from .schemas import AuditReport, CoverageFinding
 REPORT_MD = "eval_doctor_report.md"
 FINDINGS_JSON = "eval_doctor_findings.json"
 
-_STATUS_ICON = {"covered": "[green]v[/green]", "weak": "[yellow]~[/yellow]", "missing": "[red]x[/red]"}
+_STATUS_ICON = {
+    "covered": "[green]v[/green]",
+    "weak": "[yellow]~[/yellow]",
+    "missing": "[red]x[/red]",
+}
 _SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
-_STACK_PREFIXES = ("framework:", "sdk:", "vector_db:", "observability:", "eval_framework:")
+_STACK_PREFIXES = (
+    "framework:",
+    "sdk:",
+    "vector_db:",
+    "observability:",
+    "eval_framework:",
+)
 
 
 def _detected_stack(signals: list[str]) -> list[str]:
@@ -23,7 +33,10 @@ def _detected_stack(signals: list[str]) -> list[str]:
 
 
 def _sorted(findings: list[CoverageFinding]) -> list[CoverageFinding]:
-    return sorted(findings, key=lambda f: (_SEVERITY_ORDER[f.severity], f.category, f.dimension_name))
+    return sorted(
+        findings,
+        key=lambda f: (_SEVERITY_ORDER[f.severity], f.category, f.dimension_name),
+    )
 
 
 def print_console_report(report: AuditReport, console: Console | None = None) -> None:
@@ -85,14 +98,22 @@ def print_console_report(report: AuditReport, console: Console | None = None) ->
         table.add_column("Category")
         for f in weak + missing:
             severity = f"{f.severity} ^" if f.risk_elevated else f.severity
-            table.add_row(_STATUS_ICON[f.status], f.dimension_name, severity, f.category)
+            table.add_row(
+                _STATUS_ICON[f.status], f.dimension_name, severity, f.category
+            )
         console.print(table)
         if any(f.risk_elevated for f in weak + missing):
-            console.print("[dim]^ severity elevated by your risk interview answers[/dim]")
+            console.print(
+                "[dim]^ severity elevated by your risk interview answers[/dim]"
+            )
         console.print()
 
-    color = {"high": "green", "medium": "yellow", "low": "red", "none": "red"}[report.overall_coverage]
-    console.print(f"Overall eval coverage: [bold {color}]{report.overall_coverage}[/bold {color}]")
+    color = {"high": "green", "medium": "yellow", "low": "red", "none": "red"}[
+        report.overall_coverage
+    ]
+    console.print(
+        f"Overall eval coverage: [bold {color}]{report.overall_coverage}[/bold {color}]"
+    )
     console.print(f"Recommended next step: {report.recommended_next_step}\n")
 
 
@@ -110,7 +131,9 @@ def render_markdown(report: AuditReport) -> str:
         f"- Analysis source: {p.source} ({len(report.signals)} signals across {report.files_scanned} files)",
         *([f"- Analysis notes: {p.rationale}"] if p.rationale else []),
         *(
-            [f"- Risk interview: {sum(f.risk_elevated for f in report.findings)} dimensions elevated"]
+            [
+                f"- Risk interview: {sum(f.risk_elevated for f in report.findings)} dimensions elevated"
+            ]
             if any(f.risk_elevated for f in report.findings)
             else []
         ),
@@ -132,7 +155,11 @@ def render_markdown(report: AuditReport) -> str:
             continue
         lines += ["", f"## {title}", ""]
         for f in findings:
-            severity = f"{f.severity}, elevated by risk interview" if f.risk_elevated else f.severity
+            severity = (
+                f"{f.severity}, elevated by risk interview"
+                if f.risk_elevated
+                else f.severity
+            )
             lines.append(f"### {f.dimension_name} ({severity}, {f.category})")
             lines.append("")
             if f.evidence:
@@ -159,7 +186,9 @@ def render_markdown(report: AuditReport) -> str:
     return "\n".join(lines)
 
 
-def write_reports(report: AuditReport, output_dir: str | Path, force: bool = False) -> list[Path]:
+def write_reports(
+    report: AuditReport, output_dir: str | Path, force: bool = False
+) -> list[Path]:
     """Write markdown + JSON reports. Raises FileExistsError unless force."""
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)

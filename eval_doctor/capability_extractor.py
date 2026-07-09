@@ -8,7 +8,13 @@ from __future__ import annotations
 
 from .schemas import CapabilityProfile, Evidence, ScanResult
 
-_RETRIEVAL_SIGNALS = {"retrieval", "embedding", "chunking", "query_rewriting", "reranking"}
+_RETRIEVAL_SIGNALS = {
+    "retrieval",
+    "embedding",
+    "chunking",
+    "query_rewriting",
+    "reranking",
+}
 _TOOL_SIGNALS = {"tool_calling", "http_tool"}
 
 # Which scanner signals substantiate each capability tag (used to attach
@@ -38,7 +44,9 @@ def extract_static(scan: ScanResult) -> CapabilityProfile:
     signals = scan.signals
     profile = CapabilityProfile(source="static")
 
-    profile.retrieval = bool(_RETRIEVAL_SIGNALS & set(signals)) or _has_prefix(signals, "vector_db:")
+    profile.retrieval = bool(_RETRIEVAL_SIGNALS & set(signals)) or _has_prefix(
+        signals, "vector_db:"
+    )
     profile.browser = "browser" in signals
     profile.memory = "memory" in signals
     # Only real tool-wiring patterns (@tool, tools=[, input_schema, ...) make a
@@ -75,7 +83,9 @@ def extract_static(scan: ScanResult) -> CapabilityProfile:
         profile.capabilities.append("memory")
     if "prompt_template" in signals:
         profile.capabilities.append("prompting")
-    if not profile.system_type and (_has_prefix(signals, "sdk:") or _has_prefix(signals, "framework:")):
+    if not profile.system_type and (
+        _has_prefix(signals, "sdk:") or _has_prefix(signals, "framework:")
+    ):
         profile.system_type.append("llm_pipeline")
 
     profile.eval_files_detected = list(scan.eval_files)
@@ -90,7 +100,8 @@ def evidence_for_tags(evidence: list[Evidence], tags: list[str]) -> list[Evidenc
         signals |= _TAG_SIGNALS.get(tag, set())
         prefixes += _TAG_SIGNAL_PREFIXES.get(tag, ())
     return [
-        e for e in evidence
+        e
+        for e in evidence
         if e.snippet and (e.signal in signals or e.signal.startswith(prefixes))
     ]
 
