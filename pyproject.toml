@@ -28,7 +28,7 @@ dependencies = [
 [project.optional-dependencies]
 anthropic = ["anthropic>=0.40"]
 openai = ["openai>=1.60"]
-dev = ["pytest>=7.0", "ruff>=0.15"]
+dev = ["pytest>=7.0", "ruff>=0.15.21"]
 
 [project.scripts]
 eval-doctor = "eval_doctor.cli:app"
