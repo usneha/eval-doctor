@@ -244,8 +244,15 @@ natural primary path), **coverage diff** (`diff`, Phase 4), **CI/PR mode** (Phas
 
 - Repo lives inside the `agentic-ai-sneha` mono-repo; launch is a **standalone public
   repo** (subtree split, done — see below) + PyPI packaging.
-- **Publish prep completed 2026-07-09, launch on hold at Sneha's request** (she wants
-  to understand the project end to end before it goes public):
+- **Published to GitHub 2026-07-10: https://github.com/usneha/eval-doctor** (public,
+  created via the API with the keychain git credential — no gh CLI on this machine).
+  First CI run on main green (lint + 3.10–3.13 matrix). Dependabot opened
+  version-bump PRs within minutes; their CI passes — merge at leisure.
+  **PyPI still pending**: register the repo as a pending publisher on pypi.org
+  (project `eval-doctor`, workflow `release.yml`), then `git tag v0.1.0 && git push
+  origin v0.1.0`. The standalone repo now has `origin` set; future eval-doctor
+  commits in the mono-repo flow out via re-split + rebase (see below) + push.
+- Publish prep history (completed 2026-07-09):
   - Standalone repo ready at `~/claude-workspace/eval-doctor` (subtree split via
     the mono-repo's `eval-doctor-split` branch; re-split + `git pull` to refresh it
     if more eval-doctor commits land here first — **already needed**: the capability
