@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eval-doctor"
-version = "0.1.1"
+version = "0.1.2"
 description = "Know what you are not testing before you ship - an eval coverage auditor for RAG and agent systems."
 readme = "README.md"
 requires-python = ">=3.10"
