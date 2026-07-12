@@ -248,10 +248,11 @@ natural primary path), **coverage diff** (`diff`, Phase 4), **CI/PR mode** (Phas
   created via the API with the keychain git credential — no gh CLI on this machine).
   First CI run on main green (lint + 3.10–3.13 matrix). Dependabot opened
   version-bump PRs within minutes; their CI passes — merge at leisure.
-  **PyPI still pending**: register the repo as a pending publisher on pypi.org
-  (project `eval-doctor`, workflow `release.yml`), then `git tag v0.1.0 && git push
-  origin v0.1.0`. The standalone repo now has `origin` set; future eval-doctor
-  commits in the mono-repo flow out via re-split + rebase (see below) + push.
+  **v0.1.0 on PyPI 2026-07-11** via the tag-push release workflow (Trusted
+  Publishing worked first try; Sneha registered the pending publisher). Verified by
+  clean-room `pip install eval-doctor` + audit of the sample fixture, zero keys.
+  Future releases: land commits in the mono-repo → re-split + rebase (see below) →
+  push → bump version in pyproject → tag `vX.Y.Z` → push tag.
 - Publish prep history (completed 2026-07-09):
   - Standalone repo ready at `~/claude-workspace/eval-doctor` (subtree split via
     the mono-repo's `eval-doctor-split` branch; re-split + `git pull` to refresh it
