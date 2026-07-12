@@ -59,6 +59,11 @@ TEXT_EXTENSIONS = (
 )
 
 MAX_FILE_BYTES = 512_000
+# Notebooks get a bigger cap: their JSON is dominated by output cells (base64
+# images etc.) that _notebook_source strips anyway. rag-from-scratch's teaching
+# notebooks are 0.7-1.5MB each and were all silently skipped, auditing a
+# famous RAG repo as "nothing to audit".
+MAX_NOTEBOOK_BYTES = 5_000_000
 MAX_SNIPPET_CHARS = 240
 MAX_EVIDENCE_PER_SIGNAL = 5
 MAX_EVAL_FILE_CHARS = 20_000
@@ -125,6 +130,11 @@ PATTERN_SIGNALS: dict[str, str] = {
     "tools = [": "tool_calling",
     "bind_tools": "tool_calling",
     "structuredtool": "tool_calling",
+    # Vercel AI SDK (TypeScript): tool() helper + camelCase inputSchema.
+    # ai-chatbot's real tool wiring was invisible to the Python-biased
+    # patterns; it only detected via a string-literal coincidence.
+    "import { tool }": "tool_calling",
+    "inputschema:": "tool_calling",
     "retriever": "retrieval",
     "similarity_search": "retrieval",
     "vector_store": "retrieval",
@@ -235,8 +245,9 @@ def _iter_files(repo: Path) -> list[Path]:
             continue
         if not path.is_file() or path.suffix.lower() not in TEXT_EXTENSIONS:
             continue
+        cap = MAX_NOTEBOOK_BYTES if path.suffix.lower() == ".ipynb" else MAX_FILE_BYTES
         try:
-            if path.stat().st_size > MAX_FILE_BYTES:
+            if path.stat().st_size > cap:
                 continue
         except OSError:
             continue
@@ -305,6 +316,11 @@ def _package_json_deps(content: str) -> list[str] | None:
 
 
 def _is_eval_file(rel_path: str, content: str) -> bool:
+    # Prose is never an eval file, even inside an evals/ dir: pydantic-ai's
+    # docs/evals/*.md (documentation about evals) classified as 144 eval
+    # files, and doc text mentioning metric names would fake coverage.
+    if Path(rel_path).suffix.lower() in PROSE_EXTENSIONS:
+        return False
     parts = Path(rel_path).parts
     if any(p.lower() in OUTPUT_DIR_NAMES for p in parts[:-1]):
         return False

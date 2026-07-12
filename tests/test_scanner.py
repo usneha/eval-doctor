@@ -240,6 +240,54 @@ def test_malformed_pyproject_falls_back_to_known_tables(tmp_path):
     assert "unknown_import" not in result.signals
 
 
+def test_large_notebooks_still_scanned(tmp_path):
+    # rag-from-scratch counterexample: teaching notebooks are 0.7-1.5MB of
+    # mostly output cells; the flat 512KB cap skipped them all, so a famous
+    # RAG repo audited as "nothing to audit".
+    import json
+
+    nb = {
+        "cells": [
+            {"cell_type": "code", "source": ["import chromadb\n"]},
+            {
+                "cell_type": "code",
+                "outputs": [{"data": {"image/png": "x" * 800_000}}],
+                "source": [],
+            },
+        ]
+    }
+    (tmp_path / "lesson.ipynb").write_text(json.dumps(nb))
+    assert (tmp_path / "lesson.ipynb").stat().st_size > 512_000
+    result = scan_repo(tmp_path)
+    assert "vector_db:chroma" in result.signals
+
+
+def test_vercel_ai_sdk_tool_wiring_detected(tmp_path):
+    # ai-chatbot counterexample: TypeScript AI SDK tool wiring was invisible
+    # to the Python-biased patterns.
+    (tmp_path / "get-weather.ts").write_text(
+        'import { tool } from "ai";\n'
+        "export const getWeather = tool({\n"
+        "  inputSchema: z.object({ city: z.string() }),\n"
+        "});\n"
+    )
+    result = scan_repo(tmp_path)
+    assert "tool_calling" in result.signals
+
+
+def test_prose_files_are_never_eval_files(tmp_path):
+    # pydantic-ai counterexample: docs/evals/*.md (documentation about evals)
+    # classified as eval files, and doc prose naming metrics fakes coverage.
+    docs = tmp_path / "docs" / "evals"
+    docs.mkdir(parents=True)
+    (docs / "overview.md").write_text(
+        "We measure context recall and context precision."
+    )
+    (docs / "golden.json").write_text('[{"input": "q", "expected": "a"}]')
+    result = scan_repo(tmp_path)
+    assert result.eval_files == ["docs/evals/golden.json"]  # data yes, prose no
+
+
 def test_mcp_imports_recognized(tmp_path):
     # shikhu counterexample: mcp/fastmcp landed in unknown_import noise.
     (tmp_path / "server.py").write_text("from fastmcp import FastMCP\n")

@@ -11,12 +11,13 @@ CLI that scans an AI-system repo, infers capabilities, compares them against a b
 ## Status
 
 `eval-doctor audit`, `eval-doctor interview`, and `eval-doctor show-taxonomy` work
-end-to-end. **84 tests, all green.** Eleven local commits on the
-mono-repo `main`, intentionally **not pushed** (launch plan is a standalone repo, see
-Publish plan):
+end-to-end. **87 tests, all green.** Local commits on the mono-repo `main`,
+intentionally **not pushed to the mono-repo origin** (the public repo is the
+standalone split, see Publish plan):
 
 ```
-(HEAD)  OSS hygiene from shikhu: ruff, uv.lock, release workflow, dependabot, CONTRIBUTING
+(HEAD)  batch-audit fixes: notebook cap, Vercel AI SDK TS patterns, prose eval files; v0.1.1
+d7688f0 OSS hygiene from shikhu: ruff, uv.lock, release workflow, dependabot, CONTRIBUTING
 33f95b9 capability gating (shikhu counterexample) + mcp/fastmcp table entries
 2b51d30 full unknown-dep parsing for pyproject.toml + package.json
 20b9b94 scanner false-positive fixes: prose, manifests-only deps, data dirs
@@ -204,6 +205,7 @@ bash -c 'set -a; source .env; set +a; .venv/bin/eval-doctor audit --repo <path> 
 | `tests/fixtures/sample_rag_agent` | rag + tool_calling_agent | source of `examples/sample_report.md`; interview e2e verified here |
 | `../ai-learning-coach` | rag (residual, see Open items) | drove the SQL prose fix, the judge-anchoring discovery, and the prose/manifest/data-dir exclusions (which removed its false tool_calling + memory) |
 | `../market-research-agent` | llm_pipeline + web_grounding | drove the web_grounding split and the `_finalize` clamp; faithfulness now a static-mode finding. Its old tool_calling_agent label was the http_tool leap (requests to the Gamma export API; `web_search.invoke()` is procedural in graph.py, the model never picks tools) — corrected by the capability gating |
+| 13-repo public batch (2026-07-11) | see below | first wide test bed: gpt-researcher, graphrag, vanna, smolagents, pydantic-ai, chat-langchain, crewAI-examples, rag-from-scratch, vercel/ai-chatbot, chatbot-ui, Chainlit cookbook, ragas, flask (non-AI control). No crashes, <1s each, flask correctly hit the no-AI guard, vanna (true text-to-SQL) kept sql via real tool wiring. Drove 3 fixes: notebook size cap (rag-from-scratch's 0.7-1.5MB notebooks all skipped → "nothing to audit"), Vercel AI SDK TS patterns (`import { tool }`, `inputSchema:` — ai-chatbot's wiring was invisible), prose never an eval file (pydantic-ai's docs/evals/*.md were 21 fake eval files) |
 | `../shikhu` | llm_pipeline, stack mcp + anthropic | drove the capability gating (app-storage sqlite + LLM-provider requests.post had produced tool_calling_agent + SQL agent, 17 misapplied dims) and the mcp/fastmcp table entries; top recommendation is now prompt injection/safety, which is right for a tool that feeds arbitrary code files into prompts |
 | `../course-rag` | rag, eval-heavy (ragas) | drove underscore-normalization, repeated-metric, output-artifact fixes; judge rationales verified here |
 
@@ -222,9 +224,12 @@ bash -c 'set -a; source .env; set +a; .venv/bin/eval-doctor audit --repo <path> 
 - **String literals in code feed pattern signals**: ai-learning-coach still profiles
   as `rag` because its *own source* contains taxonomy strings — `"rag.embeddings"` /
   `"rag.reranking"` in `assessor.py` and tests, `"vector_store", "chroma_db"` in its
-  scanner. A real counterexample, but the clean fix is string-literal awareness
-  (AST territory, deliberately deferred) or the ≥2-independent-signals idea above;
-  note its embedding/reranking each have ≥3 hits, so a naive threshold won't clear it.
+  scanner. Second counterexample (batch audit): graphrag's `tool_calling` comes from
+  litellm doc URLs in comments and typed API-wrapper fields (`tool_choice: str |
+  dict | None`) in its vendored LLM client — type declarations and URLs, not agent
+  wiring. Clean fix is string-literal/comment awareness (AST territory, deliberately
+  deferred) or the ≥2-independent-signals idea above; note ai-learning-coach's
+  embedding/reranking each have ≥3 hits, so a naive threshold won't clear it.
 - **Seed-list follow-ups** (from the design discussion — keep this rationale):
   hand-maintained signal tables are the right *floor*, not a smell (every successful
   linter is a maintained rule list; tables buy determinism, zero cost, privacy; churn
@@ -251,8 +256,11 @@ natural primary path), **coverage diff** (`diff`, Phase 4), **CI/PR mode** (Phas
   **v0.1.0 on PyPI 2026-07-11** via the tag-push release workflow (Trusted
   Publishing worked first try; Sneha registered the pending publisher). Verified by
   clean-room `pip install eval-doctor` + audit of the sample fixture, zero keys.
-  Future releases: land commits in the mono-repo → re-split + rebase (see below) →
-  push → bump version in pyproject → tag `vX.Y.Z` → push tag.
+  Future releases: land commits in the mono-repo (version bump included) →
+  `git subtree split --prefix=eval-doctor -b eval-doctor-split` → in the standalone
+  repo `git fetch <mono> eval-doctor-split && git merge FETCH_HEAD` (**merge, not
+  rebase** — origin/main is public, never force-push; the HANDOFF.md delete/modify
+  conflict resolves with `git rm`) → push → tag `vX.Y.Z` → push tag.
 - Publish prep history (completed 2026-07-09):
   - Standalone repo ready at `~/claude-workspace/eval-doctor` (subtree split via
     the mono-repo's `eval-doctor-split` branch; re-split + `git pull` to refresh it
