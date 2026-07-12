@@ -280,7 +280,7 @@ natural primary path), **coverage diff** (`diff`, Phase 4), **CI/PR mode** (Phas
   - Remaining outward steps (need Sneha): create the GitHub repo (`gh` CLI is not
     installed — github.com/new + push, or `brew install gh`); PyPI token for upload.
     Recommended order: GitHub first, let the 3.10–3.13 CI matrix run, then PyPI.
-- Already in place: MIT `LICENSE` (Sneha Upadhyaula), `.github/workflows/ci.yml`
+- Already in place: MIT `LICENSE` (Sneha Upadhyayula), `.github/workflows/ci.yml`
   (zero-key pytest, Python 3.10–3.13; the 3.10 floor matters —
   `sys.stdlib_module_names`; plus a lint job: `uv lock --check`, ruff check +
   format), version single-sourced from pyproject via package metadata,
