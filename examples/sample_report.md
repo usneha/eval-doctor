@@ -20,18 +20,13 @@ Repository: `/Users/snehaupadhyay/claude-workspace/agentic-ai-sneha/eval-doctor/
 
 Tools: sql_tool
 
-## Covered
+## Weak coverage
 
 ### Faithfulness (critical, RAG)
 
-Evidence: 'faithfulness' in evals/test_faithfulness.py; 'grounded' in evals/test_faithfulness.py; 'hallucination' in evals/test_faithfulness.py
+Evidence: 'faithfulness' in evals/test_faithfulness.py; 'grounded' in evals/test_faithfulness.py; 'hallucination' in evals/test_faithfulness.py; no assertion can fail for this dimension: evals/test_faithfulness.py asserts only that a value exists, not that it is correct
 
-### Answer completeness (medium, RAG)
-
-Evidence: 'answer relevance' in evals/test_faithfulness.py; 'answer relevancy' in evals/test_faithfulness.py
-
-
-## Weak coverage
+Recommendation: Add a faithfulness eval (e.g. LLM-as-judge or RAGAS faithfulness) comparing answers against retrieved context.
 
 ### Cost regression (medium, General risk)
 
@@ -44,6 +39,12 @@ Recommendation: Track tokens per eval case and fail the suite on significant cos
 Evidence: tracing detected (langsmith) - data exists, but no regression check on it
 
 Recommendation: Record per-request latency in your eval harness and alert on regression against a baseline.
+
+### Answer completeness (medium, RAG)
+
+Evidence: 'answer relevance' in evals/test_faithfulness.py; 'answer relevancy' in evals/test_faithfulness.py; no assertion can fail for this dimension: evals/test_faithfulness.py asserts only that a value exists, not that it is correct
+
+Recommendation: Evaluate whether answers cover all gold-answer key points, not just some.
 
 
 ## Missing coverage
@@ -275,4 +276,4 @@ Relevant code in this repo:
 ## Verdict
 
 - Overall eval coverage: **low**
-- Recommended next step: Start with the highest-severity gaps: semantic correctness, permission boundaries, dangerous query prevention.
+- Recommended next step: Start with the highest-severity gaps: faithfulness, semantic correctness, permission boundaries.

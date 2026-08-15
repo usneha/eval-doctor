@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from .assertion_check import assertion_gaps
 from .capability_extractor import capability_tags, evidence_for_tags
 from .schemas import (
     AuditReport,
@@ -69,6 +70,8 @@ def analyze_coverage(
         )
     expected = dimensions_for(tags)
     observability = sorted(s for s in scan.signals if s.startswith("observability:"))
+    # Keywords say a dimension is tested; they cannot say the test would go red.
+    gaps = assertion_gaps(scan.eval_file_contents)
 
     findings: list[CoverageFinding] = []
     for dim in expected:
@@ -88,6 +91,19 @@ def analyze_coverage(
         evidence = sorted(
             {f"{kw!r} in {path}" for kw, paths in hits.items() for path in paths}
         )
+        # Full credit needs a check that can fail. When every file backing this
+        # dimension only names it - the fixture's `assert case["expected"]` is
+        # the shape - the dimension is reported, not tested. Weak, not missing:
+        # the intent is on record and a helper this checker cannot see may do
+        # the real work.
+        supporting = {path for paths in hits.values() for path in paths}
+        keyword_status = status
+        if status == "covered" and supporting and supporting <= gaps.keys():
+            status = "weak"
+            worst = sorted(supporting)[0]
+            evidence.append(
+                f"no assertion can fail for this dimension: {worst} {gaps[worst]}"
+            )
         if (
             status == "missing"
             and dim.id in _OBSERVABILITY_CREDIT_DIMS
@@ -101,7 +117,11 @@ def analyze_coverage(
         # Anchor gaps to the code that makes the dimension apply, so the
         # recommendation reads as "this file needs it", not boilerplate.
         related_code: list[str] = []
-        if status != "covered":
+        # Keyed off the keyword verdict, not the final one: a dimension the
+        # evals name but never check already carries its explanation in
+        # `evidence`, and pointing at app code on top of that reads as a gap
+        # nobody wrote an eval for.
+        if keyword_status != "covered":
             for ev in evidence_for_tags(scan.evidence, dim.applies_when):
                 line = f"{ev.path}: {ev.snippet}"
                 if line not in related_code:
