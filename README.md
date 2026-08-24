@@ -70,6 +70,8 @@ Repo Scanner ──► Capability Extractor ──► Coverage Engine ──► 
 3. **Compare** — the profile selects applicable dimensions from a built-in taxonomy of 40 eval dimensions across RAG, tool calling, SQL agents, memory, and general AI risks. Your existing eval files are checked for evidence of each.
 4. **Report** — every applicable dimension is rated `covered`, `weak`, or `missing`, with a severity and a concrete recommendation.
 
+Keywords say a dimension is tested; they cannot say the test would go red. Before a dimension earns `covered`, the Python eval files backing it are parsed for an assertion that can actually fail — a file whose only checks are `assert True`, `assert case["expected"]`, `score >= 0`, or nothing at all is credited `weak` with the reason attached. The dimension is named, not tested.
+
 ### Optional LLM enhancement
 
 Static analysis sees imports and patterns, not intent. With an LLM available, Eval Doctor sends its collected evidence snippets (never your whole repo) to a model to correct and complete the capability profile — catching things like web-search-grounded generation that deserves faithfulness evals, hand-rolled RAG with no framework, and pruning false positives like an sqlite cache being flagged as a SQL agent. Two ways to enable it:

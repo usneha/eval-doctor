@@ -24,13 +24,35 @@ def test_expected_dimensions_match_capabilities():
     assert "memory_contamination" not in ids
 
 
-def test_faithfulness_covered_and_gaps_missing():
+def test_faithfulness_named_by_evals_and_gaps_missing():
     report = _fixture_report()
     by_id = {f.dimension_id: f for f in report.findings}
-    assert by_id["faithfulness"].status == "covered"
+    # The fixture's eval names faithfulness three ways but only asserts the
+    # golden case is non-empty, so it is credited - not fully.
+    assert by_id["faithfulness"].status == "weak"
     assert by_id["faithfulness"].evidence  # points at the eval file
     assert by_id["tool_timeout"].status == "missing"
     assert by_id["prompt_injection"].status == "missing"
+
+
+def test_evals_that_cannot_fail_lose_full_credit():
+    report = _fixture_report()
+    by_id = {f.dimension_id: f for f in report.findings}
+    reason = by_id["faithfulness"].evidence[-1]
+    assert "no assertion can fail" in reason
+    assert "evals/test_faithfulness.py" in reason
+
+
+def test_real_assertion_keeps_full_credit():
+    report = _rag_report(
+        {
+            "evals/run.py": "faithfulness faithfulness\n"
+            "assert faithfulness_score(answer, context) >= 0.8\n"
+        }
+    )
+    by_id = {f.dimension_id: f for f in report.findings}
+    assert by_id["faithfulness"].status == "covered"
+    assert not any("no assertion" in e for e in by_id["faithfulness"].evidence)
 
 
 def test_overall_rating_and_next_step():
@@ -87,7 +109,10 @@ def _rag_report(eval_file_contents):
 def test_underscored_metric_names_match():
     # ragas-style context_recall must match the "context recall" keyword.
     report = _rag_report(
-        {"evals/run.py": "scores = evaluate(metrics=[context_recall])\n" * 3}
+        {
+            "evals/run.py": "scores = evaluate(metrics=[context_recall])\n" * 3
+            + "assert scores['context_recall'] >= 0.8\n"
+        }
     )
     by_id = {f.dimension_id: f for f in report.findings}
     assert by_id["retrieval_recall"].status == "covered"
