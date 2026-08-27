@@ -11,6 +11,7 @@ from rich.table import Table
 from . import __version__
 from .capability_extractor import capability_tags, evidence_for_tags, extract_static
 from .coverage_engine import analyze_coverage, apply_coverage_judgments
+from .dynamic_probe import run_probe
 from .interview import RISK_JSON, build_risk_profile, questions_for
 from .llm import enrich_profile, get_default_provider
 from .report_generator import print_console_report, write_reports
@@ -47,6 +48,11 @@ def audit(
     ),
     force: bool = typer.Option(
         False, "--force", help="Overwrite existing report files."
+    ),
+    probe: Path | None = typer.Option(
+        None,
+        "--probe",
+        help="Opt in to a dynamic score probe adapter; executes local code.",
     ),
 ):
     """Scan a repo and produce an eval coverage report."""
@@ -121,6 +127,9 @@ def audit(
                 f"[yellow]warning:[/yellow] LLM coverage judgment failed ({exc}); "
                 "keeping keyword-based coverage."
             )
+
+    if probe is not None:
+        report.probe_results.append(run_probe(probe, repo))
 
     print_console_report(report, console)
 
