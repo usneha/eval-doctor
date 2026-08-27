@@ -79,6 +79,15 @@ def print_console_report(report: AuditReport, console: Console | None = None) ->
         console.print("[yellow]No eval files detected.[/yellow]")
     console.print()
 
+    if report.probe_results:
+        console.print("[bold underline]Dynamic probe[/bold underline]")
+        for result in report.probe_results:
+            scores = ""
+            if result.baseline_score is not None and result.wrong_score is not None:
+                scores = f" ({result.baseline_score:g} -> {result.wrong_score:g})"
+            console.print(f"  {result.outcome}{scores}: {result.detail}")
+        console.print()
+
     covered = _sorted(report.covered)
     weak = _sorted(report.weak)
     missing = _sorted(report.missing)
@@ -145,6 +154,14 @@ def render_markdown(report: AuditReport) -> str:
     lines += [f"- {cap}" for cap in p.capabilities] or ["- none detected"]
     if p.tools:
         lines += ["", f"Tools: {', '.join(p.tools)}"]
+
+    if report.probe_results:
+        lines += ["", "## Dynamic probe", ""]
+        for result in report.probe_results:
+            scores = ""
+            if result.baseline_score is not None and result.wrong_score is not None:
+                scores = f" ({result.baseline_score:g} -> {result.wrong_score:g})"
+            lines.append(f"- **{result.outcome}**{scores}: {result.detail}")
 
     for title, findings in (
         ("Covered", _sorted(report.covered)),

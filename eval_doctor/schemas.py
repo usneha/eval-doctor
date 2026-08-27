@@ -114,6 +114,16 @@ class CoverageJudgments(BaseModel):
     judgments: list[CoverageJudgment] = Field(default_factory=list)
 
 
+class ProbeResult(BaseModel):
+    """Outcome of an explicitly requested dynamic scoring probe."""
+
+    probe: str
+    outcome: Literal["score_dropped", "score_held", "could_not_run"]
+    baseline_score: float | None = None
+    wrong_score: float | None = None
+    detail: str = ""
+
+
 class AuditReport(BaseModel):
     """Full audit result, serialized to eval_doctor_findings.json."""
 
@@ -122,6 +132,7 @@ class AuditReport(BaseModel):
     files_scanned: int = 0
     signals: list[str] = Field(default_factory=list)
     findings: list[CoverageFinding] = Field(default_factory=list)
+    probe_results: list[ProbeResult] = Field(default_factory=list)
     overall_coverage: Literal["high", "medium", "low", "none"] = "none"
     recommended_next_step: str = ""
 

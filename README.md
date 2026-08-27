@@ -49,6 +49,7 @@ eval-doctor audit --output-dir reports/    # where to write report files
 eval-doctor audit --llm                    # force LLM enrichment (also enables the claude CLI path)
 eval-doctor audit --no-llm                 # force pure static analysis
 eval-doctor audit --force                  # overwrite existing report files
+eval-doctor audit --probe evals/probe.py   # opt in to executing a score probe
 eval-doctor interview                      # short risk interview; audit picks up the answers
 eval-doctor show-taxonomy                  # print the built-in taxonomy
 ```
@@ -71,6 +72,14 @@ Repo Scanner ──► Capability Extractor ──► Coverage Engine ──► 
 4. **Report** — every applicable dimension is rated `covered`, `weak`, or `missing`, with a severity and a concrete recommendation.
 
 Keywords say a dimension is tested; they cannot say the test would go red. Before a dimension earns `covered`, the Python eval files backing it are parsed for an assertion that can actually fail — a file whose only checks are `assert True`, `assert case["expected"]`, `score >= 0`, or nothing at all is credited `weak` with the reason attached. The dimension is named, not tested.
+
+For the stronger dynamic check, pass `--probe path/to/probe.py`. This is opt-in
+because it executes local project code. The adapter defines an `EXPECTED_OUTPUT`
+value and `score(candidate_output) -> number`; Eval Doctor runs it in a subprocess
+with that value and with a deliberately wrong answer. The report distinguishes a
+score that dropped, a score that held, and a probe that could not run. Import
+errors, missing dependencies, timeouts, and invalid scores stay in the third
+category — Eval Doctor does not repair the environment or call them vacuous.
 
 ### Optional LLM enhancement
 

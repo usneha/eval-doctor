@@ -69,6 +69,35 @@ def test_audit_missing_repo_errors(tmp_path):
     assert result.exit_code == 1
 
 
+def test_audit_probe_records_dynamic_outcome(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    probe = tmp_path / "probe.py"
+    probe.write_text(
+        "EXPECTED_OUTPUT = 'grounded answer'\n"
+        "def score(candidate_output):\n"
+        "    return 1 if candidate_output == EXPECTED_OUTPUT else 0\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "out"
+    result = runner.invoke(
+        app,
+        [
+            "audit",
+            "--repo",
+            str(FIXTURE),
+            "--output-dir",
+            str(output),
+            "--probe",
+            str(probe),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "score_dropped" in result.output
+    findings = json.loads((output / "eval_doctor_findings.json").read_text())
+    assert findings["probe_results"][0]["outcome"] == "score_dropped"
+
+
 def test_version_flag():
     from eval_doctor import __version__
 
